@@ -6,6 +6,7 @@ import {
   Minus,
   Plus,
   RotateCw,
+  SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import {
@@ -16,7 +17,7 @@ import {
   type StoryPage,
 } from '../types/storybook';
 import { BOOK_TYPES } from '../data/bookTypes';
-import { PageRenderer, sortCanvasItems } from './PageRenderer';
+import { PageRenderer, getItemDisplayName, sortCanvasItems } from './PageRenderer';
 
 interface StoryCanvasProps {
   page: StoryPage;
@@ -25,6 +26,10 @@ interface StoryCanvasProps {
   bookType: BookType;
   selectedItemId: string | null;
   drawSettings: DrawSettings;
+  isMobile?: boolean;
+  isTouch?: boolean;
+  hideNarration?: boolean;
+  onOpenMobileInspector?: () => void;
   onSelectItem: (id: string | null) => void;
   onUpdateItem: (id: string, patch: Partial<CanvasItem>, commitHistory?: boolean) => void;
   onCommitHistory: () => void;
@@ -83,6 +88,10 @@ export function StoryCanvas({
   bookType,
   selectedItemId,
   drawSettings,
+  isMobile = false,
+  isTouch = false,
+  hideNarration = false,
+  onOpenMobileInspector,
   onSelectItem,
   onUpdateItem,
   onCommitHistory,
@@ -101,6 +110,15 @@ export function StoryCanvas({
   const [zoom, setZoom] = useState(1);
   const drawingActiveRef = useRef(false);
   const didMoveRef = useRef(false);
+
+  // Two-finger pinch-to-resize tracking
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStateRef = useRef<{
+    itemId: string;
+    startDist: number;
+    origW: number;
+    origH: number;
+  } | null>(null);
 
   // Keep latest callbacks in refs so drag listeners attach once per drag
   // and never tear down/re-attach mid-drag during rapid pointermove frames.
@@ -131,11 +149,12 @@ export function StoryCanvas({
 
     const handleMove = (e: PointerEvent) => {
       if (e.pointerId !== dragState.pointerId) return;
+      if (pinchStateRef.current) return;
 
       if (dragState.mode === 'move') {
         const dxPx = e.clientX - dragState.startX;
         const dyPx = e.clientY - dragState.startY;
-        if (!didMoveRef.current && Math.hypot(dxPx, dyPx) < 3) return;
+        if (!didMoveRef.current && Math.hypot(dxPx, dyPx) < (isTouch ? 5 : 3)) return;
         didMoveRef.current = true;
         const dxPct = (dxPx / dragState.rect.width) * 100;
         const dyPct = (dyPx / dragState.rect.height) * 100;
@@ -151,9 +170,19 @@ export function StoryCanvas({
         const dyPct = (dyPx / dragState.rect.height) * 100;
         const sx = dragState.handle.includes('e') ? 1 : -1;
         const sy = dragState.handle.includes('s') ? 1 : -1;
-        const nextW = Math.max(5, Math.min(96, dragState.origW + dxPct * sx * 1.6));
-        const nextH = Math.max(5, Math.min(96, dragState.origH + dyPct * sy * 1.6));
-        updateItemRef.current(dragState.itemId, { width: nextW, height: nextH }, false);
+        const item = page.items.find((i) => i.id === dragState.itemId);
+        if (item?.kind === 'sticker') {
+          // Proportional corner resize for stickers so touch dragging feels steady & never distorts
+          const delta = (dxPct * sx + dyPct * sy);
+          const scale = Math.max(0.2, (dragState.origW + delta) / Math.max(1, dragState.origW));
+          const nextW = Math.max(6, Math.min(95, dragState.origW * scale));
+          const nextH = Math.max(6, Math.min(95, dragState.origH * scale));
+          updateItemRef.current(dragState.itemId, { width: nextW, height: nextH }, false);
+        } else {
+          const nextW = Math.max(6, Math.min(96, dragState.origW + dxPct * sx * 1.6));
+          const nextH = Math.max(6, Math.min(96, dragState.origH + dyPct * sy * 1.6));
+          updateItemRef.current(dragState.itemId, { width: nextW, height: nextH }, false);
+        }
       } else if (dragState.mode === 'rotate') {
         didMoveRef.current = true;
         const curAngle = Math.atan2(
@@ -182,7 +211,7 @@ export function StoryCanvas({
       window.removeEventListener('pointerup', handleUp);
       window.removeEventListener('pointercancel', handleUp);
     };
-  }, [dragState]);
+  }, [dragState, isTouch, page.items]);
 
   // Freehand drawing pointer handlers
   const getCanvasPct = (e: React.PointerEvent): [number, number] | null => {
@@ -253,10 +282,66 @@ export function StoryCanvas({
     setLiveStroke([]);
   };
 
+  const safeCapture = (el: Element | null, pointerId: number) => {
+    try {
+      el?.setPointerCapture(pointerId);
+    } catch {
+      // ignore if capture unavailable
+    }
+  };
+
+  const handleViewportPointerDownCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (drawSettings.active || e.pointerType === 'mouse') return;
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointersRef.current.size === 2 && selectedItem) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      if (dist > 10) {
+        pinchStateRef.current = {
+          itemId: selectedItem.id,
+          startDist: dist,
+          origW: selectedItem.width,
+          origH: selectedItem.height,
+        };
+        setDragState(null);
+      }
+    }
+  };
+
+  const handleViewportPointerMoveCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!activePointersRef.current.has(e.pointerId)) return;
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const pinch = pinchStateRef.current;
+    if (pinch && activePointersRef.current.size >= 2) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const scale = Math.max(0.25, Math.min(4, dist / pinch.startDist));
+      updateItemRef.current(
+        pinch.itemId,
+        {
+          width: Math.max(6, Math.min(95, pinch.origW * scale)),
+          height: Math.max(6, Math.min(95, pinch.origH * scale)),
+        },
+        false,
+      );
+    }
+  };
+
+  const handleViewportPointerUpCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    activePointersRef.current.delete(e.pointerId);
+    if (pinchStateRef.current && activePointersRef.current.size < 2) {
+      pinchStateRef.current = null;
+      commitHistoryRef.current();
+    }
+  };
+
   const beginMoveDrag = (e: React.PointerEvent, item: CanvasItem) => {
-    if (e.button !== 0 || editingItemId === item.id) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (editingItemId === item.id) return;
+    if (activePointersRef.current.size >= 2) return;
     e.preventDefault();
     e.stopPropagation();
+    safeCapture(e.currentTarget as Element, e.pointerId);
     setEditingItemId((curr) => (curr === item.id ? curr : null));
     onSelectItem(item.id);
     const rect = viewportRef.current?.getBoundingClientRect();
@@ -271,6 +356,28 @@ export function StoryCanvas({
       origY: item.y,
       rect,
     });
+  };
+
+  const scaleSelectedBy = (deltaWidth: number, commit = true) => {
+    if (!selectedItem) return;
+    const ratio = selectedItem.height / Math.max(1, selectedItem.width);
+    const nextW = Math.max(6, Math.min(95, selectedItem.width + deltaWidth));
+    onUpdateItem(
+      selectedItem.id,
+      { width: nextW, height: Math.max(6, Math.min(95, nextW * ratio)) },
+      commit,
+    );
+  };
+
+  const setSelectedWidth = (nextW: number, commit = false) => {
+    if (!selectedItem) return;
+    const clampedW = Math.max(6, Math.min(95, nextW));
+    const ratio = selectedItem.height / Math.max(1, selectedItem.width);
+    onUpdateItem(
+      selectedItem.id,
+      { width: clampedW, height: Math.max(6, Math.min(95, clampedW * ratio)) },
+      commit,
+    );
   };
 
   const deselectAll = () => {
@@ -314,9 +421,11 @@ export function StoryCanvas({
   const zoomPercent = Math.round(zoom * 100);
 
   return (
-    <div className="canvas-stage-wrapper">
+    <div
+      className={`canvas-stage-wrapper ${isMobile ? 'is-mobile' : ''} ${isTouch ? 'is-touch' : ''}`}
+    >
       <section
-        className="canvas-stage"
+        className={`canvas-stage ${isMobile ? 'is-mobile' : ''}`}
         aria-label="Storybook page art canvas"
         onPointerDown={(e) => {
           if (e.target === e.currentTarget) {
@@ -330,7 +439,7 @@ export function StoryCanvas({
             if (e.target === e.currentTarget) deselectAll();
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span className="status-pill">{roleLabel}</span>
             <span
               id="canvas-item-count"
@@ -349,27 +458,29 @@ export function StoryCanvas({
                 onClick={onStopDrawMode}
               >
                 <Brush size={12} />
-                Drawing Mode — Click Done
+                {isMobile ? 'Done Drawing' : 'Drawing Mode — Click Done'}
               </button>
             )}
-            <span style={{ fontSize: 11.5, color: 'var(--text-faint)', fontWeight: 600 }}>
-              {drawSettings.active
-                ? 'Drag to sketch on canvas'
-                : 'Click or drag stickers · Double-click text to edit'}
-            </span>
+            {!isMobile && (
+              <span style={{ fontSize: 11.5, color: 'var(--text-faint)', fontWeight: 600 }}>
+                {drawSettings.active
+                  ? 'Drag to sketch on canvas'
+                  : 'Click or drag stickers · Double-click text to edit'}
+              </span>
+            )}
           </div>
         </div>
 
         {/* Scrollable Zoom Area */}
         <div
-          className="canvas-zoom-scroll"
+          className={`canvas-zoom-scroll ${isMobile ? 'is-mobile' : ''}`}
           onPointerDown={(e) => {
             if (e.target === e.currentTarget) deselectAll();
           }}
         >
           {/* Tactile Art Easel Frame — layout width scales with zoom so coords stay exact */}
           <div
-            className={`easel-frame ${sizingClass}`}
+            className={`easel-frame ${sizingClass} ${isMobile ? 'is-mobile' : ''}`}
             style={{
               width: zoom === 1 ? undefined : `calc(var(--base-easel-w) * ${zoom})`,
               maxWidth: zoom === 1 ? undefined : 'none',
@@ -384,6 +495,10 @@ export function StoryCanvas({
                 ref={viewportRef}
                 id="story-canvas-viewport"
                 className={`canvas-viewport ${dropActive ? 'drop-active' : ''} ${drawSettings.active ? 'draw-mode' : ''}`}
+                onPointerDownCapture={handleViewportPointerDownCapture}
+                onPointerMoveCapture={handleViewportPointerMoveCapture}
+                onPointerUpCapture={handleViewportPointerUpCapture}
+                onPointerCancelCapture={handleViewportPointerUpCapture}
                 onDragOver={(e) => {
                   if (e.dataTransfer.types.includes('application/x-storycraft-sticker')) {
                     e.preventDefault();
@@ -513,6 +628,7 @@ export function StoryCanvas({
                       onPointerDown={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
+                        safeCapture(e.currentTarget as Element, e.pointerId);
                         const box = e.currentTarget.parentElement?.getBoundingClientRect();
                         if (!box) return;
                         const cx = box.left + box.width / 2;
@@ -529,7 +645,7 @@ export function StoryCanvas({
                         });
                       }}
                     >
-                      <RotateCw size={9} />
+                      <RotateCw size={isTouch ? 12 : 9} />
                     </div>
 
                     {/* 4 Corner Resize Handles */}
@@ -540,6 +656,7 @@ export function StoryCanvas({
                         onPointerDown={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
+                          safeCapture(e.currentTarget as Element, e.pointerId);
                           const rect = viewportRef.current?.getBoundingClientRect();
                           if (!rect) return;
                           setDragState({
@@ -633,7 +750,89 @@ export function StoryCanvas({
           </div>
         </div>
 
-        {/* Narration / Cover Fields directly below the Art Canvas */}
+        {/* Mobile Quick-Size & Action Strip right under the canvas */}
+        {isMobile && selectedItem && !drawSettings.active && (
+          <div
+            id="mobile-quick-size-bar"
+            className="mobile-quick-size-bar"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <div className="mobile-qs-top">
+              <span className="mobile-qs-name">{getItemDisplayName(selectedItem)}</span>
+              <div className="mobile-qs-actions">
+                {onOpenMobileInspector && (
+                  <button
+                    type="button"
+                    id="mobile-qs-edit-btn"
+                    className="btn btn-sm"
+                    style={{ height: 28, padding: '0 8px', fontSize: 11.5 }}
+                    onClick={onOpenMobileInspector}
+                  >
+                    <SlidersHorizontal size={12} />
+                    Edit
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-icon"
+                  style={{ width: 28, height: 28 }}
+                  aria-label="Flip horizontal"
+                  onClick={() =>
+                    onUpdateItem(selectedItem.id, { flipX: !selectedItem.flipX }, true)
+                  }
+                >
+                  <FlipHorizontal2 size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-icon btn-danger"
+                  style={{ width: 28, height: 28 }}
+                  aria-label="Delete item"
+                  onClick={() => onDeleteItem(selectedItem.id)}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            </div>
+            <div className="mobile-qs-slider-row">
+              <span className="hint-label">Size</span>
+              <button
+                type="button"
+                id="mobile-size-minus"
+                className="zoom-btn"
+                aria-label="Make smaller"
+                onClick={() => scaleSelectedBy(-5, true)}
+              >
+                <Minus size={14} />
+              </button>
+              <input
+                type="range"
+                id="mobile-size-slider"
+                className="mobile-size-slider"
+                min={6}
+                max={95}
+                step={1}
+                value={Math.round(selectedItem.width)}
+                aria-label="Sticker size"
+                onChange={(e) => setSelectedWidth(Number(e.target.value), false)}
+                onPointerUp={() => onCommitHistory()}
+              />
+              <button
+                type="button"
+                id="mobile-size-plus"
+                className="zoom-btn"
+                aria-label="Make bigger"
+                onClick={() => scaleSelectedBy(5, true)}
+              >
+                <Plus size={14} />
+              </button>
+              <span className="mobile-qs-pct">{Math.round(selectedItem.width)}%</span>
+            </div>
+          </div>
+        )}
+
+        {/* Narration / Cover Fields directly below the Art Canvas (desktop only; mobile uses Words tab) */}
+        {!hideNarration && (
         <div className={`narration-card ${sizingClass}`}>
           {page.role === 'front-cover' && page.coverMeta && (
             <>
@@ -870,53 +1069,56 @@ export function StoryCanvas({
             </>
           )}
         </div>
+        )}
       </section>
 
-      {/* Floating Zoom Controls — bottom-right of main canvas pane */}
-      <div className="canvas-zoom-bar" role="group" aria-label="Canvas zoom controls">
-        <button
-          type="button"
-          id="canvas-zoom-out"
-          className="zoom-btn"
-          title="Zoom out"
-          aria-label="Zoom out"
-          disabled={zoom <= ZOOM_MIN}
-          onClick={() => setZoomClamped(zoom - ZOOM_STEP)}
-        >
-          <Minus size={14} />
-        </button>
-        <input
-          type="range"
-          id="canvas-zoom-slider"
-          className="zoom-slider"
-          min={ZOOM_MIN}
-          max={ZOOM_MAX}
-          step={0.05}
-          value={zoom}
-          aria-label="Zoom level"
-          onChange={(e) => setZoomClamped(Number(e.target.value))}
-        />
-        <button
-          type="button"
-          id="canvas-zoom-in"
-          className="zoom-btn"
-          title="Zoom in"
-          aria-label="Zoom in"
-          disabled={zoom >= ZOOM_MAX}
-          onClick={() => setZoomClamped(zoom + ZOOM_STEP)}
-        >
-          <Plus size={14} />
-        </button>
-        <button
-          type="button"
-          id="canvas-zoom-reset"
-          className="zoom-readout"
-          title="Reset zoom to 100%"
-          onClick={() => setZoom(1)}
-        >
-          {zoomPercent}%
-        </button>
-      </div>
+      {/* Floating Zoom Controls — bottom-right of main canvas pane (desktop) */}
+      {!isMobile && (
+        <div className="canvas-zoom-bar" role="group" aria-label="Canvas zoom controls">
+          <button
+            type="button"
+            id="canvas-zoom-out"
+            className="zoom-btn"
+            title="Zoom out"
+            aria-label="Zoom out"
+            disabled={zoom <= ZOOM_MIN}
+            onClick={() => setZoomClamped(zoom - ZOOM_STEP)}
+          >
+            <Minus size={14} />
+          </button>
+          <input
+            type="range"
+            id="canvas-zoom-slider"
+            className="zoom-slider"
+            min={ZOOM_MIN}
+            max={ZOOM_MAX}
+            step={0.05}
+            value={zoom}
+            aria-label="Zoom level"
+            onChange={(e) => setZoomClamped(Number(e.target.value))}
+          />
+          <button
+            type="button"
+            id="canvas-zoom-in"
+            className="zoom-btn"
+            title="Zoom in"
+            aria-label="Zoom in"
+            disabled={zoom >= ZOOM_MAX}
+            onClick={() => setZoomClamped(zoom + ZOOM_STEP)}
+          >
+            <Plus size={14} />
+          </button>
+          <button
+            type="button"
+            id="canvas-zoom-reset"
+            className="zoom-readout"
+            title="Reset zoom to 100%"
+            onClick={() => setZoom(1)}
+          >
+            {zoomPercent}%
+          </button>
+        </div>
+      )}
     </div>
   );
 }

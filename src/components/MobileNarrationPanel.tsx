@@ -1,0 +1,185 @@
+import { BOOK_TYPES } from '../data/bookTypes';
+import type { BookType, StoryPage } from '../types/storybook';
+
+interface MobileNarrationPanelProps {
+  page: StoryPage;
+  bookType: BookType;
+  onUpdatePageMeta: (patch: Partial<StoryPage>) => void;
+}
+
+export function MobileNarrationPanel({
+  page,
+  bookType,
+  onUpdatePageMeta,
+}: MobileNarrationPanelProps) {
+  const config = BOOK_TYPES[bookType];
+
+  return (
+    <div className="mobile-words-panel">
+      {page.role === 'front-cover' && page.coverMeta && (
+        <>
+          <div className="sticker-section-label">Front Cover Details</div>
+          <div className="field">
+            <label htmlFor="m-cover-title">Book Title</label>
+            <input
+              id="m-cover-title"
+              type="text"
+              value={page.coverMeta.title}
+              onChange={(e) =>
+                onUpdatePageMeta({
+                  coverMeta: { ...page.coverMeta!, title: e.target.value },
+                })
+              }
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="m-cover-subtitle">Subtitle</label>
+            <input
+              id="m-cover-subtitle"
+              type="text"
+              value={page.coverMeta.subtitle}
+              onChange={(e) =>
+                onUpdatePageMeta({
+                  coverMeta: { ...page.coverMeta!, subtitle: e.target.value },
+                })
+              }
+            />
+          </div>
+          <div className="cover-fields-grid">
+            <div className="field">
+              <label htmlFor="m-cover-author">Author</label>
+              <input
+                id="m-cover-author"
+                type="text"
+                value={page.coverMeta.author}
+                onChange={(e) =>
+                  onUpdatePageMeta({
+                    coverMeta: { ...page.coverMeta!, author: e.target.value },
+                  })
+                }
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="m-cover-pos">Position</label>
+              <select
+                id="m-cover-pos"
+                value={page.coverMeta.position}
+                onChange={(e) =>
+                  onUpdatePageMeta({
+                    coverMeta: {
+                      ...page.coverMeta!,
+                      position: e.target.value as 'top' | 'center' | 'bottom',
+                    },
+                  })
+                }
+              >
+                <option value="top">Top</option>
+                <option value="center">Center</option>
+                <option value="bottom">Bottom</option>
+              </select>
+            </div>
+          </div>
+        </>
+      )}
+
+      {page.role === 'back-cover' && page.backCoverMeta && (
+        <>
+          <div className="sticker-section-label">Back Cover Details</div>
+          <div className="field">
+            <label htmlFor="m-back-blurb">Story Blurb</label>
+            <textarea
+              id="m-back-blurb"
+              value={page.backCoverMeta.blurb}
+              onChange={(e) =>
+                onUpdatePageMeta({
+                  backCoverMeta: { ...page.backCoverMeta!, blurb: e.target.value },
+                })
+              }
+              rows={3}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="m-back-credit">Author Credit</label>
+            <input
+              id="m-back-credit"
+              type="text"
+              value={page.backCoverMeta.authorCredit}
+              onChange={(e) =>
+                onUpdatePageMeta({
+                  backCoverMeta: { ...page.backCoverMeta!, authorCredit: e.target.value },
+                })
+              }
+            />
+          </div>
+          <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+            <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13, fontWeight: 600 }}>
+              <input
+                type="checkbox"
+                checked={page.backCoverMeta.showTheEndStamp}
+                onChange={(e) =>
+                  onUpdatePageMeta({
+                    backCoverMeta: { ...page.backCoverMeta!, showTheEndStamp: e.target.checked },
+                  })
+                }
+              />
+              &quot;The End&quot;
+            </label>
+            <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13, fontWeight: 600 }}>
+              <input
+                type="checkbox"
+                checked={page.backCoverMeta.showBarcode}
+                onChange={(e) =>
+                  onUpdatePageMeta({
+                    backCoverMeta: { ...page.backCoverMeta!, showBarcode: e.target.checked },
+                  })
+                }
+              />
+              Barcode
+            </label>
+          </div>
+        </>
+      )}
+
+      {page.role === 'story' && (
+        <>
+          <div className="narration-header" style={{ marginBottom: 2 }}>
+            <label htmlFor="mobile-page-narration">
+              {bookType === 'visual-novel'
+                ? 'Scene Dialogue'
+                : bookType === 'comic-book'
+                  ? 'Comic Caption Bar'
+                  : bookType === 'read-along'
+                    ? 'Read-Along Story Text'
+                    : 'Page Narration'}
+            </label>
+            <span style={{ fontSize: 11.5, color: 'var(--text-faint)', fontWeight: 600 }}>
+              {page.narration.length} chars
+            </span>
+          </div>
+          {bookType === 'visual-novel' && (
+            <div className="field">
+              <input
+                type="text"
+                placeholder="Speaker name (e.g., Captain Maya)"
+                value={page.speakerName || ''}
+                onChange={(e) => onUpdatePageMeta({ speakerName: e.target.value })}
+              />
+            </div>
+          )}
+          <textarea
+            id="mobile-page-narration"
+            className="narration-textarea"
+            rows={4}
+            placeholder="Write the words for this page..."
+            value={page.narration}
+            onChange={(e) => onUpdatePageMeta({ narration: e.target.value })}
+            style={{
+              fontFamily: config.narrationFont,
+              fontSize: config.narrationSizeClass === 'large' ? 17 : 15,
+            }}
+          />
+        </>
+      )}
+    </div>
+  );
+}

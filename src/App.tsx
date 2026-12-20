@@ -40,10 +40,26 @@ import { AssetDock, type DockTab } from './components/AssetDock';
 import { StoryCanvas } from './components/StoryCanvas';
 import { InspectorPanel } from './components/InspectorPanel';
 import { PageFilmstrip } from './components/PageFilmstrip';
+import {
+  Brush,
+  Download,
+  FileText,
+  Image as ImageIcon,
+  Layers,
+  MessageSquare,
+  Printer,
+  Shapes,
+  SlidersHorizontal,
+  Smile,
+  Upload,
+} from 'lucide-react';
 import { BookReader } from './components/BookReader';
 import { PrintBookView } from './components/PrintBookView';
+import { MobileNarrationPanel } from './components/MobileNarrationPanel';
+import { useDeviceLayout } from './hooks/useDeviceLayout';
 
 type AppMode = 'bookshelf' | 'editor' | 'reader';
+type MobileTab = DockTab | 'words' | 'edit' | 'pages';
 
 function cloneBook(book: StoryBook): StoryBook {
   return JSON.parse(JSON.stringify(book)) as StoryBook;
@@ -129,7 +145,9 @@ export default function App() {
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
   const [activePageId, setActivePageId] = useState<string | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const { isMobile, isTouch } = useDeviceLayout();
   const [dockTab, setDockTab] = useState<DockTab>('stickers');
+  const [mobileTab, setMobileTab] = useState<MobileTab>('stickers');
   const [newModalMode, setNewModalMode] = useState<'starter' | 'blank' | null>(null);
   const [customAssets, setCustomAssets] = useState<CustomAsset[]>([]);
   const [recentStickerIds, setRecentStickerIds] = useState<string[]>(() =>
@@ -767,6 +785,7 @@ export default function App() {
               mode="bookshelf"
               book={null}
               theme={theme}
+              isMobile={isMobile}
               onThemeChange={handleThemeChange}
               onGoBookshelf={() => setMode('bookshelf')}
               onImportJson={() => importInputRef.current?.click()}
@@ -793,11 +812,12 @@ export default function App() {
         )}
 
         {mode === 'editor' && activeBook && activePage && (
-          <div className="editor-shell">
+          <div className={isMobile ? 'editor-mobile-shell' : 'editor-shell'}>
             <TopBar
               mode="editor"
               book={activeBook}
               theme={theme}
+              isMobile={isMobile}
               onThemeChange={handleThemeChange}
               onGoBookshelf={() => setMode('bookshelf')}
               onGoReader={() => {
@@ -816,135 +836,389 @@ export default function App() {
               onPrint={() => window.print()}
             />
 
-            <div className="editor-workspace">
-              <AssetDock
-                activeTab={dockTab}
-                onTabChange={setDockTab}
-                bookType={activeBook.bookType}
-                page={activePage}
-                isPageFull={activePage.items.length >= MAX_ITEMS_PER_PAGE}
-                recentStickerIds={recentStickerIds}
-                customAssets={customAssets}
-                drawSettings={drawSettings}
-                onDrawSettingsChange={setDrawSettings}
-                onAddSticker={(s) => handleAddSticker(s)}
-                onAddShape={handleAddShape}
-                onAddDialogue={handleAddDialogue}
-                onAddWordArt={handleAddWordArt}
-                onSetBackground={handleSetBackground}
-                onSetForeground={(fgId) =>
-                  mutateActiveBook((b) => ({
-                    ...b,
-                    pages: b.pages.map((p) =>
-                      p.id === activePage.id ? { ...p, foregroundId: fgId } : p,
-                    ),
-                  }))
-                }
-                onSetForegroundOpacity={(opacity) =>
-                  mutateActiveBook(
-                    (b) => ({
-                      ...b,
-                      pages: b.pages.map((p) =>
-                        p.id === activePage.id ? { ...p, foregroundOpacity: opacity } : p,
-                      ),
-                    }),
-                    false,
-                  )
-                }
-                onUploadAsset={(f, k) => void handleUploadAsset(f, k)}
-                onDeleteCustomAsset={(id) => void handleDeleteCustomAsset(id)}
-              />
+            {isMobile ? (
+              <>
+                {/* Pinned Upper Art Canvas + Quick-Size Strip */}
+                <div className="mobile-canvas-region">
+                  <StoryCanvas
+                    page={activePage}
+                    pageIndex={activePageIndex}
+                    totalPages={activeBook.pages.length}
+                    bookType={activeBook.bookType}
+                    selectedItemId={selectedItemId}
+                    drawSettings={drawSettings}
+                    isMobile={true}
+                    isTouch={isTouch}
+                    hideNarration={true}
+                    onOpenMobileInspector={() => setMobileTab('edit')}
+                    onSelectItem={setSelectedItemId}
+                    onUpdateItem={handleUpdateItem}
+                    onCommitHistory={commitPendingHistory}
+                    onDeleteItem={handleDeleteItem}
+                    onDuplicateItem={handleDuplicateItem}
+                    onDropSticker={(s, x, y) => handleAddSticker(s, x, y)}
+                    onAddDrawing={handleAddDrawing}
+                    onStopDrawMode={() => setDrawSettings((d) => ({ ...d, active: false }))}
+                    onUpdatePageMeta={(patch) =>
+                      mutateActiveBook(
+                        (b) => ({
+                          ...b,
+                          pages: b.pages.map((p) =>
+                            p.id === activePage.id ? { ...p, ...patch } : p,
+                          ),
+                        }),
+                        false,
+                      )
+                    }
+                  />
+                </div>
 
-              <StoryCanvas
-                page={activePage}
-                pageIndex={activePageIndex}
-                totalPages={activeBook.pages.length}
-                bookType={activeBook.bookType}
-                selectedItemId={selectedItemId}
-                drawSettings={drawSettings}
-                onSelectItem={setSelectedItemId}
-                onUpdateItem={handleUpdateItem}
-                onCommitHistory={commitPendingHistory}
-                onDeleteItem={handleDeleteItem}
-                onDuplicateItem={handleDuplicateItem}
-                onDropSticker={(s, x, y) => handleAddSticker(s, x, y)}
-                onAddDrawing={handleAddDrawing}
-                onStopDrawMode={() => setDrawSettings((d) => ({ ...d, active: false }))}
-                onUpdatePageMeta={(patch) =>
-                  mutateActiveBook(
-                    (b) => ({
-                      ...b,
-                      pages: b.pages.map((p) =>
-                        p.id === activePage.id ? { ...p, ...patch } : p,
-                      ),
-                    }),
-                    false,
-                  )
-                }
-              />
+                {/* Scrollable Lower Tray cycling through Stickers, Scenes, Shapes, Words, Edit, Pages */}
+                <div className="mobile-tray">
+                  {(mobileTab === 'stickers' ||
+                    mobileTab === 'scenes' ||
+                    mobileTab === 'shapes' ||
+                    mobileTab === 'text' ||
+                    mobileTab === 'draw' ||
+                    mobileTab === 'uploads') && (
+                    <AssetDock
+                      activeTab={mobileTab}
+                      onTabChange={(t) => {
+                        setDockTab(t);
+                        setMobileTab(t);
+                      }}
+                      bookType={activeBook.bookType}
+                      page={activePage}
+                      isPageFull={activePage.items.length >= MAX_ITEMS_PER_PAGE}
+                      recentStickerIds={recentStickerIds}
+                      customAssets={customAssets}
+                      drawSettings={drawSettings}
+                      hideRail={true}
+                      isMobile={true}
+                      onDrawSettingsChange={setDrawSettings}
+                      onAddSticker={(s) => handleAddSticker(s)}
+                      onAddShape={handleAddShape}
+                      onAddDialogue={handleAddDialogue}
+                      onAddWordArt={handleAddWordArt}
+                      onSetBackground={handleSetBackground}
+                      onSetForeground={(fgId) =>
+                        mutateActiveBook((b) => ({
+                          ...b,
+                          pages: b.pages.map((p) =>
+                            p.id === activePage.id ? { ...p, foregroundId: fgId } : p,
+                          ),
+                        }))
+                      }
+                      onSetForegroundOpacity={(opacity) =>
+                        mutateActiveBook(
+                          (b) => ({
+                            ...b,
+                            pages: b.pages.map((p) =>
+                              p.id === activePage.id ? { ...p, foregroundOpacity: opacity } : p,
+                            ),
+                          }),
+                          false,
+                        )
+                      }
+                      onUploadAsset={(f, k) => void handleUploadAsset(f, k)}
+                      onDeleteCustomAsset={(id) => void handleDeleteCustomAsset(id)}
+                    />
+                  )}
 
-              <InspectorPanel
-                page={activePage}
-                bookType={activeBook.bookType}
-                selectedItem={selectedItem}
-                onSelectItem={setSelectedItemId}
-                onUpdateItem={handleUpdateItem}
-                onReorderItem={handleReorderItem}
-                onDuplicateItem={handleDuplicateItem}
-                onDeleteItem={handleDeleteItem}
-                onSetComicLayout={(layout) =>
-                  mutateActiveBook((b) => ({
-                    ...b,
-                    pages: b.pages.map((p) =>
-                      p.id === activePage.id ? { ...p, panelLayout: layout } : p,
-                    ),
-                  }))
-                }
-                onUpdateBackground={(bg, panelIndex) => {
-                  mutateActiveBook(
-                    (b) => ({
-                      ...b,
-                      pages: b.pages.map((p) => {
-                        if (p.id !== activePage.id) return p;
-                        if (panelIndex !== undefined) {
-                          return {
-                            ...p,
-                            panelBackgrounds: {
-                              ...(p.panelBackgrounds ?? {}),
-                              [panelIndex]: bg,
-                            },
-                          };
+                  {mobileTab === 'words' && (
+                    <MobileNarrationPanel
+                      page={activePage}
+                      bookType={activeBook.bookType}
+                      onUpdatePageMeta={(patch) =>
+                        mutateActiveBook(
+                          (b) => ({
+                            ...b,
+                            pages: b.pages.map((p) =>
+                              p.id === activePage.id ? { ...p, ...patch } : p,
+                            ),
+                          }),
+                          false,
+                        )
+                      }
+                    />
+                  )}
+
+                  {mobileTab === 'edit' && (
+                    <div className="mobile-inspector-wrap">
+                      <InspectorPanel
+                        page={activePage}
+                        bookType={activeBook.bookType}
+                        selectedItem={selectedItem}
+                        onSelectItem={setSelectedItemId}
+                        onUpdateItem={handleUpdateItem}
+                        onReorderItem={handleReorderItem}
+                        onDuplicateItem={handleDuplicateItem}
+                        onDeleteItem={handleDeleteItem}
+                        onSetComicLayout={(layout) =>
+                          mutateActiveBook((b) => ({
+                            ...b,
+                            pages: b.pages.map((p) =>
+                              p.id === activePage.id ? { ...p, panelLayout: layout } : p,
+                            ),
+                          }))
                         }
-                        return { ...p, background: bg };
-                      }),
-                    }),
-                    false,
-                  );
-                }}
-                onClearForeground={() =>
-                  mutateActiveBook((b) => ({
-                    ...b,
-                    pages: b.pages.map((p) =>
-                      p.id === activePage.id ? { ...p, foregroundId: null } : p,
-                    ),
-                  }))
-                }
-              />
-            </div>
+                        onUpdateBackground={(bg, panelIndex) => {
+                          mutateActiveBook(
+                            (b) => ({
+                              ...b,
+                              pages: b.pages.map((p) => {
+                                if (p.id !== activePage.id) return p;
+                                if (panelIndex !== undefined) {
+                                  return {
+                                    ...p,
+                                    panelBackgrounds: {
+                                      ...(p.panelBackgrounds ?? {}),
+                                      [panelIndex]: bg,
+                                    },
+                                  };
+                                }
+                                return { ...p, background: bg };
+                              }),
+                            }),
+                            false,
+                          );
+                        }}
+                        onClearForeground={() =>
+                          mutateActiveBook((b) => ({
+                            ...b,
+                            pages: b.pages.map((p) =>
+                              p.id === activePage.id ? { ...p, foregroundId: null } : p,
+                            ),
+                          }))
+                        }
+                      />
+                    </div>
+                  )}
 
-            <PageFilmstrip
-              pages={activeBook.pages}
-              bookType={activeBook.bookType}
-              activePageId={activePage.id}
-              onSelectPage={(id) => {
-                setActivePageId(id);
-                setSelectedItemId(null);
-              }}
-              onAddPage={handleAddPage}
-              onDuplicatePage={handleDuplicatePage}
-              onDeletePage={handleDeletePage}
-              onMovePage={handleMovePage}
-            />
+                  {mobileTab === 'pages' && (
+                    <div className="mobile-pages-panel">
+                      <PageFilmstrip
+                        pages={activeBook.pages}
+                        bookType={activeBook.bookType}
+                        activePageId={activePage.id}
+                        onSelectPage={(id) => {
+                          setActivePageId(id);
+                          setSelectedItemId(null);
+                        }}
+                        onAddPage={handleAddPage}
+                        onDuplicatePage={handleDuplicatePage}
+                        onDeletePage={handleDeletePage}
+                        onMovePage={handleMovePage}
+                      />
+                      <div className="mobile-export-row">
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ flex: 1 }}
+                          onClick={() => exportBookToJson(activeBook)}
+                        >
+                          <Download size={14} />
+                          Export JSON
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ flex: 1 }}
+                          onClick={() => window.print()}
+                        >
+                          <Printer size={14} />
+                          Print / PDF
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Bottom Horizontal Tab Bar */}
+                <nav
+                  id="mobile-bottom-nav"
+                  className="mobile-bottom-nav"
+                  aria-label="Mobile studio tools"
+                >
+                  {[
+                    { id: 'stickers' as const, label: 'Stickers', icon: Smile },
+                    { id: 'scenes' as const, label: 'Scenes', icon: ImageIcon },
+                    { id: 'shapes' as const, label: 'Shapes', icon: Shapes },
+                    { id: 'text' as const, label: 'Bubbles', icon: MessageSquare },
+                    { id: 'draw' as const, label: 'Draw', icon: Brush },
+                    { id: 'words' as const, label: 'Words', icon: FileText },
+                    { id: 'edit' as const, label: 'Edit', icon: SlidersHorizontal, badge: Boolean(selectedItem) },
+                    { id: 'pages' as const, label: 'Pages', icon: Layers },
+                    { id: 'uploads' as const, label: 'Uploads', icon: Upload },
+                  ].map((item) => {
+                    const Icon = item.icon;
+                    const active = mobileTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        id={`mobile-tab-${item.id}`}
+                        className={`mobile-nav-btn ${active ? 'active' : ''}`}
+                        onClick={() => {
+                          setMobileTab(item.id);
+                          if (item.id !== 'draw' && drawSettings.active) {
+                            setDrawSettings((d) => ({ ...d, active: false }));
+                          }
+                          if (
+                            item.id === 'stickers' ||
+                            item.id === 'scenes' ||
+                            item.id === 'shapes' ||
+                            item.id === 'text' ||
+                            item.id === 'draw' ||
+                            item.id === 'uploads'
+                          ) {
+                            setDockTab(item.id);
+                          }
+                        }}
+                      >
+                        <Icon size={17} />
+                        <span>{item.label}</span>
+                        {item.badge && <span className="mobile-nav-dot" />}
+                      </button>
+                    );
+                  })}
+                </nav>
+              </>
+            ) : (
+              <>
+                <div className="editor-workspace">
+                  <AssetDock
+                    activeTab={dockTab}
+                    onTabChange={setDockTab}
+                    bookType={activeBook.bookType}
+                    page={activePage}
+                    isPageFull={activePage.items.length >= MAX_ITEMS_PER_PAGE}
+                    recentStickerIds={recentStickerIds}
+                    customAssets={customAssets}
+                    drawSettings={drawSettings}
+                    onDrawSettingsChange={setDrawSettings}
+                    onAddSticker={(s) => handleAddSticker(s)}
+                    onAddShape={handleAddShape}
+                    onAddDialogue={handleAddDialogue}
+                    onAddWordArt={handleAddWordArt}
+                    onSetBackground={handleSetBackground}
+                    onSetForeground={(fgId) =>
+                      mutateActiveBook((b) => ({
+                        ...b,
+                        pages: b.pages.map((p) =>
+                          p.id === activePage.id ? { ...p, foregroundId: fgId } : p,
+                        ),
+                      }))
+                    }
+                    onSetForegroundOpacity={(opacity) =>
+                      mutateActiveBook(
+                        (b) => ({
+                          ...b,
+                          pages: b.pages.map((p) =>
+                            p.id === activePage.id ? { ...p, foregroundOpacity: opacity } : p,
+                          ),
+                        }),
+                        false,
+                      )
+                    }
+                    onUploadAsset={(f, k) => void handleUploadAsset(f, k)}
+                    onDeleteCustomAsset={(id) => void handleDeleteCustomAsset(id)}
+                  />
+
+                  <StoryCanvas
+                    page={activePage}
+                    pageIndex={activePageIndex}
+                    totalPages={activeBook.pages.length}
+                    bookType={activeBook.bookType}
+                    selectedItemId={selectedItemId}
+                    drawSettings={drawSettings}
+                    isMobile={false}
+                    isTouch={isTouch}
+                    onSelectItem={setSelectedItemId}
+                    onUpdateItem={handleUpdateItem}
+                    onCommitHistory={commitPendingHistory}
+                    onDeleteItem={handleDeleteItem}
+                    onDuplicateItem={handleDuplicateItem}
+                    onDropSticker={(s, x, y) => handleAddSticker(s, x, y)}
+                    onAddDrawing={handleAddDrawing}
+                    onStopDrawMode={() => setDrawSettings((d) => ({ ...d, active: false }))}
+                    onUpdatePageMeta={(patch) =>
+                      mutateActiveBook(
+                        (b) => ({
+                          ...b,
+                          pages: b.pages.map((p) =>
+                            p.id === activePage.id ? { ...p, ...patch } : p,
+                          ),
+                        }),
+                        false,
+                      )
+                    }
+                  />
+
+                  <InspectorPanel
+                    page={activePage}
+                    bookType={activeBook.bookType}
+                    selectedItem={selectedItem}
+                    onSelectItem={setSelectedItemId}
+                    onUpdateItem={handleUpdateItem}
+                    onReorderItem={handleReorderItem}
+                    onDuplicateItem={handleDuplicateItem}
+                    onDeleteItem={handleDeleteItem}
+                    onSetComicLayout={(layout) =>
+                      mutateActiveBook((b) => ({
+                        ...b,
+                        pages: b.pages.map((p) =>
+                          p.id === activePage.id ? { ...p, panelLayout: layout } : p,
+                        ),
+                      }))
+                    }
+                    onUpdateBackground={(bg, panelIndex) => {
+                      mutateActiveBook(
+                        (b) => ({
+                          ...b,
+                          pages: b.pages.map((p) => {
+                            if (p.id !== activePage.id) return p;
+                            if (panelIndex !== undefined) {
+                              return {
+                                ...p,
+                                panelBackgrounds: {
+                                  ...(p.panelBackgrounds ?? {}),
+                                  [panelIndex]: bg,
+                                },
+                              };
+                            }
+                            return { ...p, background: bg };
+                          }),
+                        }),
+                        false,
+                      );
+                    }}
+                    onClearForeground={() =>
+                      mutateActiveBook((b) => ({
+                        ...b,
+                        pages: b.pages.map((p) =>
+                          p.id === activePage.id ? { ...p, foregroundId: null } : p,
+                        ),
+                      }))
+                    }
+                  />
+                </div>
+
+                <PageFilmstrip
+                  pages={activeBook.pages}
+                  bookType={activeBook.bookType}
+                  activePageId={activePage.id}
+                  onSelectPage={(id) => {
+                    setActivePageId(id);
+                    setSelectedItemId(null);
+                  }}
+                  onAddPage={handleAddPage}
+                  onDuplicatePage={handleDuplicatePage}
+                  onDeletePage={handleDeletePage}
+                  onMovePage={handleMovePage}
+                />
+              </>
+            )}
           </div>
         )}
 
@@ -954,6 +1228,7 @@ export default function App() {
               mode="reader"
               book={activeBook}
               theme={theme}
+              isMobile={isMobile}
               onThemeChange={handleThemeChange}
               onGoBookshelf={() => setMode('bookshelf')}
               onGoEditor={() => setMode('editor')}
@@ -962,6 +1237,7 @@ export default function App() {
             <BookReader
               book={activeBook}
               initialPageIndex={0}
+              isMobile={isMobile}
               onExit={() => setMode('editor')}
             />
           </div>

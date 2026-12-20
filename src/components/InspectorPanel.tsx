@@ -408,6 +408,62 @@ export function InspectorPanel({
               </div>
 
               <div className="field">
+                <label>Size ({Math.round(selectedItem.width)}%)</label>
+                <div className="slider-row">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-icon"
+                    aria-label="Shrink item"
+                    onClick={() => {
+                      const ratio = selectedItem.height / Math.max(1, selectedItem.width);
+                      const nextW = Math.max(6, Math.min(95, selectedItem.width - 4));
+                      onUpdateItem(
+                        selectedItem.id,
+                        { width: nextW, height: Math.max(6, Math.min(95, nextW * ratio)) },
+                        true,
+                      );
+                    }}
+                  >
+                    −
+                  </button>
+                  <input
+                    id="inspector-size-slider"
+                    type="range"
+                    min={6}
+                    max={95}
+                    step={1}
+                    value={Math.round(selectedItem.width)}
+                    onChange={(e) => {
+                      const nextW = Number(e.target.value);
+                      const ratio = selectedItem.height / Math.max(1, selectedItem.width);
+                      onUpdateItem(
+                        selectedItem.id,
+                        { width: nextW, height: Math.max(6, Math.min(95, nextW * ratio)) },
+                        false,
+                      );
+                    }}
+                    onPointerUp={() => onUpdateItem(selectedItem.id, {}, true)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-icon"
+                    aria-label="Enlarge item"
+                    onClick={() => {
+                      const ratio = selectedItem.height / Math.max(1, selectedItem.width);
+                      const nextW = Math.max(6, Math.min(95, selectedItem.width + 4));
+                      onUpdateItem(
+                        selectedItem.id,
+                        { width: nextW, height: Math.max(6, Math.min(95, nextW * ratio)) },
+                        true,
+                      );
+                    }}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              <div className="field">
                 <label>Rotation ({selectedItem.rotation}°)</label>
                 <div className="slider-row">
                   <input

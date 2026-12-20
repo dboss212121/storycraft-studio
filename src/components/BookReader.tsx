@@ -14,13 +14,20 @@ import { PageRenderer } from './PageRenderer';
 interface BookReaderProps {
   book: StoryBook;
   initialPageIndex?: number;
+  isMobile?: boolean;
   onExit: () => void;
 }
 
-export function BookReader({ book, initialPageIndex = 0, onExit }: BookReaderProps) {
+export function BookReader({
+  book,
+  initialPageIndex = 0,
+  isMobile = false,
+  onExit,
+}: BookReaderProps) {
   const [pageIdx, setPageIdx] = useState(
     Math.max(0, Math.min(book.pages.length - 1, initialPageIndex)),
   );
+  const touchStartXRef = useRef<number | null>(null);
   const [direction, setDirection] = useState<'next' | 'prev'>('next');
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -199,22 +206,37 @@ export function BookReader({ book, initialPageIndex = 0, onExit }: BookReaderPro
         : `Page ${pageIdx} of ${book.pages.length - 2}`;
 
   return (
-    <div className="reader-shell">
+    <div className={`reader-shell ${isMobile ? 'is-mobile' : ''}`}>
       <div className="reader-stage">
-        <button
-          type="button"
-          id="reader-prev-btn"
-          className="reader-nav-btn"
-          onClick={goPrev}
-          disabled={pageIdx === 0}
-          aria-label="Previous page"
-        >
-          <ChevronLeft size={24} />
-        </button>
+        {!isMobile && (
+          <button
+            type="button"
+            id="reader-prev-btn"
+            className="reader-nav-btn"
+            onClick={goPrev}
+            disabled={pageIdx === 0}
+            aria-label="Previous page"
+          >
+            <ChevronLeft size={24} />
+          </button>
+        )}
 
         <article
           className={`virtual-book ${book.bookType} ${page.role !== 'story' ? 'is-cover' : ''}`}
           aria-label={pageLabel}
+          onTouchStart={(e) => {
+            touchStartXRef.current = e.touches[0]?.clientX ?? null;
+          }}
+          onTouchEnd={(e) => {
+            const startX = touchStartXRef.current;
+            touchStartXRef.current = null;
+            if (startX === null) return;
+            const endX = e.changedTouches[0]?.clientX;
+            if (endX === undefined) return;
+            const dx = endX - startX;
+            if (dx < -45) goNext();
+            else if (dx > 45) goPrev();
+          }}
         >
           <div className="virtual-book-spine" />
           <div
@@ -264,57 +286,86 @@ export function BookReader({ book, initialPageIndex = 0, onExit }: BookReaderPro
           </div>
         </article>
 
-        <button
-          type="button"
-          id="reader-next-btn"
-          className="reader-nav-btn"
-          onClick={goNext}
-          disabled={pageIdx === book.pages.length - 1}
-          aria-label="Next page"
-        >
-          <ChevronRight size={24} />
-        </button>
+        {!isMobile && (
+          <button
+            type="button"
+            id="reader-next-btn"
+            className="reader-nav-btn"
+            onClick={goNext}
+            disabled={pageIdx === book.pages.length - 1}
+            aria-label="Next page"
+          >
+            <ChevronRight size={24} />
+          </button>
+        )}
       </div>
 
       <footer className="reader-footer">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {isMobile && (
+            <>
+              <button
+                type="button"
+                id="reader-prev-btn"
+                className="btn btn-sm btn-icon"
+                onClick={goPrev}
+                disabled={pageIdx === 0}
+                aria-label="Previous page"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                type="button"
+                id="reader-next-btn"
+                className="btn btn-sm btn-icon"
+                onClick={goNext}
+                disabled={pageIdx === book.pages.length - 1}
+                aria-label="Next page"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </>
+          )}
           <span
             style={{
               fontFamily: 'var(--font-display)',
               fontWeight: 700,
-              fontSize: 14,
+              fontSize: isMobile ? 13 : 14,
+              whiteSpace: 'nowrap',
             }}
           >
             {pageLabel}
           </span>
-          <span className="book-type-badge">{typeConfig.shortLabel}</span>
+          {!isMobile && <span className="book-type-badge">{typeConfig.shortLabel}</span>}
         </div>
 
-        <div className="reader-dots" role="tablist" aria-label="Jump to page">
-          {book.pages.map((p, i) => (
-            <button
-              key={p.id}
-              type="button"
-              role="tab"
-              aria-selected={i === pageIdx}
-              className={`reader-dot ${i === pageIdx ? 'active' : ''}`}
-              onClick={() => {
-                setDirection(i >= pageIdx ? 'next' : 'prev');
-                setPageIdx(i);
-              }}
-              title={
-                p.role === 'front-cover'
-                  ? 'Front Cover'
-                  : p.role === 'back-cover'
-                    ? 'Back Cover'
-                    : `Page ${i}`
-              }
-            />
-          ))}
-        </div>
+        {!isMobile && (
+          <div className="reader-dots" role="tablist" aria-label="Jump to page">
+            {book.pages.map((p, i) => (
+              <button
+                key={p.id}
+                type="button"
+                role="tab"
+                aria-selected={i === pageIdx}
+                className={`reader-dot ${i === pageIdx ? 'active' : ''}`}
+                onClick={() => {
+                  setDirection(i >= pageIdx ? 'next' : 'prev');
+                  setPageIdx(i);
+                }}
+                title={
+                  p.role === 'front-cover'
+                    ? 'Front Cover'
+                    : p.role === 'back-cover'
+                      ? 'Back Cover'
+                      : `Page ${i}`
+                }
+              />
+            ))}
+          </div>
+        )}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Volume2 size={15} color="var(--text-muted)" />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {!isMobile && <Volume2 size={15} color="var(--text-muted)" />}
           {!isSpeaking || isPaused ? (
             <button
               type="button"
@@ -324,7 +375,7 @@ export function BookReader({ book, initialPageIndex = 0, onExit }: BookReaderPro
               disabled={!readableText.trim()}
             >
               <Play size={13} />
-              {isPaused ? 'Resume' : 'Read Aloud'}
+              {isPaused ? 'Resume' : isMobile ? 'Listen' : 'Read Aloud'}
             </button>
           ) : (
             <button
@@ -347,24 +398,26 @@ export function BookReader({ book, initialPageIndex = 0, onExit }: BookReaderPro
               <Square size={12} />
             </button>
           )}
-          <select
-            value={rate}
-            onChange={(e) => setRate(Number(e.target.value))}
-            aria-label="Read aloud speed"
-            style={{
-              height: 30,
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--border)',
-              background: 'var(--surface-elevated)',
-              padding: '0 6px',
-              fontSize: 12,
-              fontWeight: 600,
-            }}
-          >
-            <option value={0.8}>0.8× Slow</option>
-            <option value={0.95}>1.0× Normal</option>
-            <option value={1.25}>1.25× Fast</option>
-          </select>
+          {!isMobile && (
+            <select
+              value={rate}
+              onChange={(e) => setRate(Number(e.target.value))}
+              aria-label="Read aloud speed"
+              style={{
+                height: 30,
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--border)',
+                background: 'var(--surface-elevated)',
+                padding: '0 6px',
+                fontSize: 12,
+                fontWeight: 600,
+              }}
+            >
+              <option value={0.8}>0.8× Slow</option>
+              <option value={0.95}>1.0× Normal</option>
+              <option value={1.25}>1.25× Fast</option>
+            </select>
+          )}
         </div>
       </footer>
     </div>

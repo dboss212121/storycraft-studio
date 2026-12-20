@@ -52,6 +52,8 @@ interface AssetDockProps {
   recentStickerIds: string[];
   customAssets: CustomAsset[];
   drawSettings: DrawSettings;
+  hideRail?: boolean;
+  isMobile?: boolean;
   onDrawSettingsChange: (next: DrawSettings) => void;
   onAddSticker: (sticker: {
     id: string;
@@ -84,6 +86,8 @@ export function AssetDock({
   recentStickerIds,
   customAssets,
   drawSettings,
+  hideRail = false,
+  isMobile = false,
   onDrawSettingsChange,
   onAddSticker,
   onAddShape,
@@ -245,31 +249,36 @@ export function AssetDock({
   };
 
   return (
-    <aside className="asset-dock" aria-label="Storybook asset library">
-      <nav className="dock-rail" aria-label="Tool categories">
-        {[
-          { id: 'stickers' as const, label: 'Stickers', icon: Smile },
-          { id: 'scenes' as const, label: 'Scenes', icon: ImageIcon },
-          { id: 'shapes' as const, label: 'Shapes', icon: Shapes },
-          { id: 'text' as const, label: 'Bubbles', icon: MessageSquare },
-          { id: 'draw' as const, label: 'Draw', icon: Brush },
-          { id: 'uploads' as const, label: 'Uploads', icon: Upload },
-        ].map((item) => {
-          const Icon = item.icon;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              id={`dock-tab-${item.id}`}
-              className={`dock-rail-btn ${activeTab === item.id ? 'active' : ''}`}
-              onClick={() => handleTabClick(item.id)}
-            >
-              <Icon size={18} />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+    <aside
+      className={`asset-dock ${hideRail ? 'no-rail' : ''} ${isMobile ? 'is-mobile' : ''}`}
+      aria-label="Storybook asset library"
+    >
+      {!hideRail && (
+        <nav className="dock-rail" aria-label="Tool categories">
+          {[
+            { id: 'stickers' as const, label: 'Stickers', icon: Smile },
+            { id: 'scenes' as const, label: 'Scenes', icon: ImageIcon },
+            { id: 'shapes' as const, label: 'Shapes', icon: Shapes },
+            { id: 'text' as const, label: 'Bubbles', icon: MessageSquare },
+            { id: 'draw' as const, label: 'Draw', icon: Brush },
+            { id: 'uploads' as const, label: 'Uploads', icon: Upload },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                id={`dock-tab-${item.id}`}
+                className={`dock-rail-btn ${activeTab === item.id ? 'active' : ''}`}
+                onClick={() => handleTabClick(item.id)}
+              >
+                <Icon size={18} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       <div className="dock-body">
         {/* ================= STICKERS TAB ================= */}

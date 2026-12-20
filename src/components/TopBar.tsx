@@ -2,9 +2,12 @@ import {
   ArrowLeft,
   BookOpen,
   Download,
+  Moon,
   Pencil,
   Printer,
   Redo2,
+  Sparkles,
+  Sun,
   Undo2,
   Upload,
   Plus,
@@ -17,6 +20,7 @@ interface TopBarProps {
   mode: 'bookshelf' | 'editor' | 'reader';
   book: StoryBook | null;
   theme: StudioTheme;
+  isMobile?: boolean;
   onThemeChange: (t: StudioTheme) => void;
   onGoBookshelf: () => void;
   onGoEditor?: () => void;
@@ -32,10 +36,23 @@ interface TopBarProps {
   onNewBook?: () => void;
 }
 
+const NEXT_THEME: Record<StudioTheme, StudioTheme> = {
+  warm: 'dark',
+  dark: 'playful',
+  playful: 'warm',
+};
+
+const THEME_ICON = {
+  warm: Sun,
+  dark: Moon,
+  playful: Sparkles,
+};
+
 export function TopBar({
   mode,
   book,
   theme,
+  isMobile = false,
   onThemeChange,
   onGoBookshelf,
   onGoEditor,
@@ -51,30 +68,32 @@ export function TopBar({
   onNewBook,
 }: TopBarProps) {
   const typeConfig = book ? BOOK_TYPES[book.bookType] : null;
+  const ActiveThemeIcon = THEME_ICON[theme];
 
   return (
-    <header className="topbar">
-      <div className="topbar-group">
+    <header className={`topbar ${isMobile ? 'is-mobile' : ''}`}>
+      <div className="topbar-group" style={{ flex: mode !== 'bookshelf' ? 1 : undefined }}>
         {mode === 'bookshelf' ? (
           <button type="button" className="brand-mark" onClick={onGoBookshelf}>
             <span className="brand-icon">
-              <BookOpen size={18} />
+              <BookOpen size={isMobile ? 16 : 18} />
             </span>
-            <span>StoryCraft Studio</span>
+            <span>{isMobile ? 'StoryCraft' : 'StoryCraft Studio'}</span>
           </button>
         ) : (
           <>
             <button
               type="button"
               id="btn-back-bookshelf"
-              className="btn btn-sm btn-ghost"
+              className="btn btn-sm btn-ghost btn-icon-mobile"
               onClick={onGoBookshelf}
               title="Back to My Bookshelf"
+              aria-label="Back to My Bookshelf"
             >
-              <ArrowLeft size={15} />
-              <span className="hide-narrow">Bookshelf</span>
+              <ArrowLeft size={16} />
+              {!isMobile && <span className="hide-narrow">Bookshelf</span>}
             </button>
-            <div className="divider-v" />
+            {!isMobile && <div className="divider-v" />}
             {mode === 'editor' && book && onTitleChange ? (
               <input
                 type="text"
@@ -90,24 +109,24 @@ export function TopBar({
                 style={{
                   fontFamily: 'var(--font-display)',
                   fontWeight: 700,
-                  fontSize: 16,
+                  fontSize: isMobile ? 14.5 : 16,
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
-                  maxWidth: 260,
+                  maxWidth: isMobile ? 170 : 260,
                 }}
               >
                 {book?.title}
               </span>
             )}
-            {typeConfig && (
+            {typeConfig && !isMobile && (
               <span className="book-type-badge hide-narrow">{typeConfig.shortLabel}</span>
             )}
           </>
         )}
       </div>
 
-      <div className="topbar-group">
+      <div className="topbar-group" style={{ flexShrink: 0 }}>
         {mode === 'editor' && (
           <>
             <button
@@ -132,23 +151,38 @@ export function TopBar({
             >
               <Redo2 size={15} />
             </button>
-            <div className="divider-v" />
+            {!isMobile && <div className="divider-v" />}
           </>
         )}
 
-        <ThemeSwitcher theme={theme} onChange={onThemeChange} />
+        {isMobile ? (
+          <button
+            type="button"
+            id="btn-mobile-theme-cycle"
+            className="btn btn-icon btn-sm"
+            onClick={() => onThemeChange(NEXT_THEME[theme])}
+            title={`Theme: ${theme} (tap to switch)`}
+            aria-label={`Switch theme (current: ${theme})`}
+          >
+            <ActiveThemeIcon size={15} />
+          </button>
+        ) : (
+          <ThemeSwitcher theme={theme} onChange={onThemeChange} />
+        )}
 
         {mode === 'bookshelf' && (
           <>
-            <button
-              type="button"
-              id="btn-import-json"
-              className="btn btn-sm"
-              onClick={onImportJson}
-            >
-              <Upload size={14} />
-              <span className="hide-narrow">Import</span>
-            </button>
+            {!isMobile && (
+              <button
+                type="button"
+                id="btn-import-json"
+                className="btn btn-sm"
+                onClick={onImportJson}
+              >
+                <Upload size={14} />
+                <span className="hide-narrow">Import</span>
+              </button>
+            )}
             <button
               type="button"
               id="btn-new-book-top"
@@ -156,33 +190,37 @@ export function TopBar({
               onClick={onNewBook}
             >
               <Plus size={15} />
-              <span>New Book</span>
+              <span>{isMobile ? 'New' : 'New Book'}</span>
             </button>
           </>
         )}
 
         {mode === 'editor' && (
           <>
-            <button
-              type="button"
-              id="btn-export-json"
-              className="btn btn-sm"
-              onClick={onExportJson}
-              title="Download book as JSON"
-            >
-              <Download size={14} />
-              <span className="hide-narrow">Export</span>
-            </button>
-            <button
-              type="button"
-              id="btn-print-pdf"
-              className="btn btn-sm"
-              onClick={onPrint}
-              title="Print or Save as PDF"
-            >
-              <Printer size={14} />
-              <span className="hide-narrow">PDF</span>
-            </button>
+            {!isMobile && (
+              <>
+                <button
+                  type="button"
+                  id="btn-export-json"
+                  className="btn btn-sm"
+                  onClick={onExportJson}
+                  title="Download book as JSON"
+                >
+                  <Download size={14} />
+                  <span className="hide-narrow">Export</span>
+                </button>
+                <button
+                  type="button"
+                  id="btn-print-pdf"
+                  className="btn btn-sm"
+                  onClick={onPrint}
+                  title="Print or Save as PDF"
+                >
+                  <Printer size={14} />
+                  <span className="hide-narrow">PDF</span>
+                </button>
+              </>
+            )}
             <button
               type="button"
               id="btn-read-book"
@@ -190,22 +228,24 @@ export function TopBar({
               onClick={onGoReader}
             >
               <BookOpen size={15} />
-              <span>Read Book</span>
+              <span>{isMobile ? 'Read' : 'Read Book'}</span>
             </button>
           </>
         )}
 
         {mode === 'reader' && (
           <>
-            <button
-              type="button"
-              id="btn-print-from-reader"
-              className="btn btn-sm"
-              onClick={onPrint}
-            >
-              <Printer size={14} />
-              <span className="hide-narrow">Print / PDF</span>
-            </button>
+            {!isMobile && (
+              <button
+                type="button"
+                id="btn-print-from-reader"
+                className="btn btn-sm"
+                onClick={onPrint}
+              >
+                <Printer size={14} />
+                <span className="hide-narrow">Print / PDF</span>
+              </button>
+            )}
             <button
               type="button"
               id="btn-back-to-editor"
@@ -213,7 +253,7 @@ export function TopBar({
               onClick={onGoEditor}
             >
               <Pencil size={14} />
-              <span>Edit Book</span>
+              <span>{isMobile ? 'Edit' : 'Edit Book'}</span>
             </button>
           </>
         )}
