@@ -130,7 +130,7 @@ export default function App() {
   const [activePageId, setActivePageId] = useState<string | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [dockTab, setDockTab] = useState<DockTab>('stickers');
-  const [showNewModal, setShowNewModal] = useState(false);
+  const [newModalMode, setNewModalMode] = useState<'starter' | 'blank' | null>(null);
   const [customAssets, setCustomAssets] = useState<CustomAsset[]>([]);
   const [recentStickerIds, setRecentStickerIds] = useState<string[]>(() =>
     getRecentStickerIds(),
@@ -272,7 +272,7 @@ export default function App() {
     const newBook = createBlankBook(opts);
     await saveBook(newBook);
     setBooks((prev) => [newBook, ...prev]);
-    setShowNewModal(false);
+    setNewModalMode(null);
     setActiveBookId(newBook.id);
     setActivePageId(newBook.pages[1]?.id ?? newBook.pages[0].id);
     setSelectedItemId(null);
@@ -280,6 +280,19 @@ export default function App() {
     setHistoryFuture([]);
     setMode('editor');
     showToast(`Created "${newBook.title}"`);
+  };
+
+  const handleCreatePrebuiltBook = async (newBook: StoryBook) => {
+    await saveBook(newBook);
+    setBooks((prev) => [newBook, ...prev]);
+    setNewModalMode(null);
+    setActiveBookId(newBook.id);
+    setActivePageId(newBook.pages[1]?.id ?? newBook.pages[0].id);
+    setSelectedItemId(null);
+    setHistoryPast([]);
+    setHistoryFuture([]);
+    setMode('editor');
+    showToast(`Built "${newBook.title}" — ready to customize!`);
   };
 
   const handleDuplicateBook = async (bookId: string) => {
@@ -757,7 +770,7 @@ export default function App() {
               onThemeChange={handleThemeChange}
               onGoBookshelf={() => setMode('bookshelf')}
               onImportJson={() => importInputRef.current?.click()}
-              onNewBook={() => setShowNewModal(true)}
+              onNewBook={() => setNewModalMode('blank')}
             />
             {loading ? (
               <div style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-muted)' }}>
@@ -768,7 +781,8 @@ export default function App() {
                 books={books}
                 onOpenEditor={(id) => openBook(id, 'editor')}
                 onOpenReader={(id) => openBook(id, 'reader')}
-                onNewBook={() => setShowNewModal(true)}
+                onNewBook={() => setNewModalMode('blank')}
+                onOpenStarter={() => setNewModalMode('starter')}
                 onImportJson={() => importInputRef.current?.click()}
                 onDuplicate={(id) => void handleDuplicateBook(id)}
                 onExport={exportBookToJson}
@@ -953,10 +967,12 @@ export default function App() {
           </div>
         )}
 
-        {showNewModal && (
+        {newModalMode && (
           <NewBookModal
-            onClose={() => setShowNewModal(false)}
+            initialMode={newModalMode}
+            onClose={() => setNewModalMode(null)}
             onCreate={(opts) => void handleCreateBook(opts)}
+            onCreateFromBook={(book) => void handleCreatePrebuiltBook(book)}
           />
         )}
 

@@ -1,4 +1,4 @@
-import { BookOpen, Copy, Download, Pencil, Plus, Trash2, Upload } from 'lucide-react';
+import { BookOpen, Copy, Download, Pencil, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
 import type { StoryBook } from '../types/storybook';
 import { BOOK_TYPES } from '../data/bookTypes';
 import { PageRenderer } from './PageRenderer';
@@ -8,6 +8,7 @@ interface BookshelfViewProps {
   onOpenEditor: (bookId: string) => void;
   onOpenReader: (bookId: string) => void;
   onNewBook: () => void;
+  onOpenStarter: () => void;
   onImportJson: () => void;
   onDuplicate: (bookId: string) => void;
   onExport: (book: StoryBook) => void;
@@ -19,6 +20,7 @@ export function BookshelfView({
   onOpenEditor,
   onOpenReader,
   onNewBook,
+  onOpenStarter,
   onImportJson,
   onDuplicate,
   onExport,
@@ -42,6 +44,15 @@ export function BookshelfView({
             </button>
             <button
               type="button"
+              id="btn-story-starter"
+              className="btn btn-secondary"
+              onClick={onOpenStarter}
+            >
+              <Sparkles size={16} />
+              Story Starter
+            </button>
+            <button
+              type="button"
               id="btn-create-storybook"
               className="btn btn-primary"
               onClick={onNewBook}
@@ -53,17 +64,29 @@ export function BookshelfView({
         </div>
 
         <div className="books-grid">
-          <button
-            type="button"
-            className="new-book-tile"
-            onClick={onNewBook}
-          >
-            <Plus size={36} strokeWidth={1.8} />
-            <span>Start a New Storybook</span>
-            <span style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text-faint)' }}>
-              Up to 20 pages including covers
-            </span>
-          </button>
+          <div className="new-book-tile-group">
+            <button
+              type="button"
+              className="new-book-tile"
+              style={{ flex: 1, minHeight: 220 }}
+              onClick={onOpenStarter}
+            >
+              <Sparkles size={32} strokeWidth={1.8} color="var(--secondary)" />
+              <span>Magic Story Starter</span>
+              <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-faint)' }}>
+                Build from a prompt · 0 tokens
+              </span>
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ width: '100%' }}
+              onClick={onNewBook}
+            >
+              <Plus size={15} />
+              Start Blank Storybook
+            </button>
+          </div>
 
           {books.map((book) => {
             const cover = book.pages[0];

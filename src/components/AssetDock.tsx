@@ -37,6 +37,7 @@ import type {
 } from '../types/storybook';
 import { renderShapeSvg } from './PageRenderer';
 import { StickerImage } from './StickerImage';
+import { findFuzzyWordSuggestions } from '../services/storyBlueprintEngine';
 
 const STICKER_CATALOG = openmojiData as StickerCatalogEntry[];
 
@@ -175,6 +176,36 @@ export function AssetDock({
 
     return results.map((r) => r.item);
   }, [stickerQuery, stickerCategory, activeTag]);
+
+  const fuzzySuggestions = useMemo(() => {
+    const q = stickerQuery.trim();
+    if (q.length < 3 || filteredStickers.length > 0) return [];
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const suggestions: string[] = [];
+    const seen = new Set<string>();
+    for (const tok of tokens) {
+      for (const s of findFuzzyWordSuggestions(tok, 4)) {
+        if (!seen.has(s)) {
+          seen.add(s);
+          suggestions.push(s);
+        }
+      }
+    }
+    return suggestions.slice(0, 5);
+  }, [stickerQuery, filteredStickers.length]);
+
+  const fallbackStickers = useMemo(() => {
+    if (filteredStickers.length > 0 || fuzzySuggestions.length === 0) return [];
+    const topTerm = fuzzySuggestions[0].toLowerCase();
+    return STICKER_CATALOG.filter((entry) => {
+      if (stickerCategory !== 'all' && entry.category !== stickerCategory) return false;
+      const nameLower = entry.name.toLowerCase();
+      return (
+        nameLower.includes(topTerm) ||
+        entry.tags.some((t) => t === topTerm || t.includes(topTerm))
+      );
+    }).slice(0, 36);
+  }, [filteredStickers.length, fuzzySuggestions, stickerCategory]);
 
   const recentStickers = useMemo(() => {
     const map = new Map(STICKER_CATALOG.map((s) => [s.id, s]));
@@ -352,8 +383,70 @@ export function AssetDock({
               </div>
 
               {filteredStickers.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '28px 12px', color: 'var(--text-faint)', fontSize: 13 }}>
-                  No stickers match that tag. Try clearing your filter.
+                <div style={{ padding: '12px 4px' }}>
+                  {fuzzySuggestions.length > 0 ? (
+                    <>
+                      <div className="typo-banner" style={{ marginBottom: 12 }}>
+                        <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
+                          Did you mean?
+                        </div>
+                        <div className="chip-row">
+                          {fuzzySuggestions.map((s, idx) => (
+                            <button
+                              key={s}
+                              type="button"
+                              id={`sticker-typo-suggestion-${idx}`}
+                              className="typo-chip"
+                              onClick={() => {
+                                setStickerQuery(s);
+                                setActiveTag(null);
+                                setVisibleLimit(90);
+                              }}
+                            >
+                              <strong>{s}</strong>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {fallbackStickers.length > 0 && (
+                        <>
+                          <div className="sticker-section-label">
+                            Closest matches for &ldquo;{fuzzySuggestions[0]}&rdquo;
+                          </div>
+                          <div className="sticker-grid">
+                            {fallbackStickers.map((s) => (
+                              <button
+                                key={s.id}
+                                type="button"
+                                className="sticker-tile"
+                                title={`${s.name} — click or drag onto canvas`}
+                                disabled={isPageFull}
+                                draggable={!isPageFull}
+                                onDragStart={(e) => {
+                                  e.dataTransfer.setData(
+                                    'application/x-storycraft-sticker',
+                                    JSON.stringify({ id: s.id, name: s.name, src: s.src }),
+                                  );
+                                  e.dataTransfer.effectAllowed = 'copy';
+                                }}
+                                onClick={() =>
+                                  onAddSticker({ id: s.id, name: s.name, src: s.src })
+                                }
+                              >
+                                <StickerImage src={s.src} alt={s.name} loading="lazy" />
+                                <span>{s.name}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <div style={{ textAlign: 'center', padding: '20px 10px', color: 'var(--text-faint)', fontSize: 13 }}>
+                      No stickers match that tag. Try clearing your filter.
+                    </div>
+                  )}
                 </div>
               ) : (
                 <>
