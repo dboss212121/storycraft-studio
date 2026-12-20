@@ -1,0 +1,254 @@
+export type StudioTheme = 'warm' | 'dark' | 'playful';
+
+export type BookType =
+  | 'picture-book'
+  | 'read-along'
+  | 'visual-novel'
+  | 'comic-book';
+
+export type ComicPanelLayout =
+  | 'single'
+  | 'split-h'
+  | 'split-v'
+  | 'three-strip'
+  | 'three-hero'
+  | 'four-grid';
+
+export type LayerBand = 'back' | 'mid' | 'front';
+
+export type PageRole = 'front-cover' | 'story' | 'back-cover';
+
+export type StickerCategory =
+  | 'animals'
+  | 'nature'
+  | 'characters'
+  | 'vehicles'
+  | 'buildings'
+  | 'items'
+  | 'arrows-shapes';
+
+export interface StickerCatalogEntry {
+  id: string;
+  hexcode: string;
+  name: string;
+  category: StickerCategory;
+  subcategory: string;
+  tags: string[];
+  src: string;
+}
+
+/**
+ * V2 Animation-Ready Track placeholder.
+ * Every CanvasItem carries an `animations` array (empty in V1) so future
+ * motion paths, fades, and bounces drop straight in without migrating books.
+ */
+export interface AnimationTrack {
+  id: string;
+  type: 'path' | 'fade-in' | 'fade-out' | 'bounce';
+  durationMs: number;
+  delayMs: number;
+  easing?: 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out';
+  pathPoints?: Array<[number, number]>;
+}
+
+export interface CanvasItemBase {
+  id: string;
+  kind: 'sticker' | 'shape' | 'dialogue' | 'wordart' | 'drawing';
+  /** Center X position as 0–100% of canvas width */
+  x: number;
+  /** Center Y position as 0–100% of canvas height */
+  y: number;
+  /** Width as % of canvas width */
+  width: number;
+  /** Height as % of canvas height */
+  height: number;
+  rotation: number;
+  flipX: boolean;
+  flipY: boolean;
+  opacity: number;
+  layerBand: LayerBand;
+  zIndex: number;
+  animations: AnimationTrack[];
+}
+
+export interface StickerItem extends CanvasItemBase {
+  kind: 'sticker';
+  src: string;
+  name: string;
+  assetId?: string;
+  isCustomUpload?: boolean;
+}
+
+export type ShapeType =
+  | 'rect'
+  | 'rounded-rect'
+  | 'ellipse'
+  | 'triangle'
+  | 'star'
+  | 'heart'
+  | 'diamond'
+  | 'hexagon'
+  | 'cloud'
+  | 'burst'
+  | 'arrow-right'
+  | 'arrow-double'
+  | 'arrow-curved'
+  | 'line'
+  | 'line-arrow'
+  | 'line-double-arrow';
+
+export type StrokeStyle = 'solid' | 'dashed' | 'dotted';
+
+export interface ShapeItem extends CanvasItemBase {
+  kind: 'shape';
+  shapeType: ShapeType;
+  fillColor: string;
+  strokeColor: string;
+  strokeWidth: number;
+  strokeStyle: StrokeStyle;
+  label?: string;
+  labelColor?: string;
+}
+
+export type BubbleStyle =
+  | 'speech'
+  | 'thought'
+  | 'shout'
+  | 'whisper'
+  | 'narration-box';
+
+export type TailDirection =
+  | 'bottom-left'
+  | 'bottom-right'
+  | 'top-left'
+  | 'top-right'
+  | 'left'
+  | 'right'
+  | 'none';
+
+export interface DialogueItem extends CanvasItemBase {
+  kind: 'dialogue';
+  bubbleStyle: BubbleStyle;
+  tailDirection: TailDirection;
+  text: string;
+  fontFamily: string;
+  fontSize: number;
+  textColor: string;
+  fillColor: string;
+  strokeColor: string;
+}
+
+export type WordArtPreset =
+  | 'comic-pop'
+  | 'rainbow-arc'
+  | 'storybook-gold'
+  | 'neon-glow'
+  | 'woodblock'
+  | 'chalk-banner'
+  | 'bold-outline';
+
+export interface WordArtItem extends CanvasItemBase {
+  kind: 'wordart';
+  text: string;
+  preset: WordArtPreset;
+  fontFamily: string;
+  fontSize: number;
+  fillColor: string;
+  strokeColor: string;
+  curveAmount: number;
+}
+
+export type BrushStyle = 'marker' | 'crayon' | 'ink';
+
+export interface DrawingItem extends CanvasItemBase {
+  kind: 'drawing';
+  /** Normalized 0–100 coordinates inside the item's own bounding box */
+  points: Array<[number, number]>;
+  closed: boolean;
+  strokeColor: string;
+  strokeWidth: number;
+  fillColor: string;
+  brushStyle: BrushStyle;
+}
+
+export type CanvasItem =
+  | StickerItem
+  | ShapeItem
+  | DialogueItem
+  | WordArtItem
+  | DrawingItem;
+
+export interface PageBackground {
+  type: 'scene' | 'solid' | 'gradient' | 'image';
+  sceneId?: string;
+  color?: string;
+  gradientFrom?: string;
+  gradientTo?: string;
+  gradientAngle?: number;
+  imageDataUrl?: string;
+}
+
+export interface CoverMeta {
+  title: string;
+  subtitle: string;
+  author: string;
+  textColor: string;
+  position: 'top' | 'center' | 'bottom';
+  showBadge: boolean;
+}
+
+export interface BackCoverMeta {
+  blurb: string;
+  authorCredit: string;
+  showTheEndStamp: boolean;
+  showBarcode: boolean;
+  textColor: string;
+}
+
+export interface StoryPage {
+  id: string;
+  role: PageRole;
+  background: PageBackground;
+  panelLayout?: ComicPanelLayout;
+  panelBackgrounds?: Record<number, PageBackground>;
+  foregroundId: string | null;
+  foregroundOpacity: number;
+  items: CanvasItem[];
+  narration: string;
+  speakerName?: string;
+  coverMeta?: CoverMeta;
+  backCoverMeta?: BackCoverMeta;
+}
+
+export interface StoryBook {
+  id: string;
+  title: string;
+  author: string;
+  bookType: BookType;
+  schemaVersion: 1;
+  createdAt: string;
+  updatedAt: string;
+  pages: StoryPage[];
+}
+
+export interface CustomAsset {
+  id: string;
+  kind: 'sticker' | 'background';
+  name: string;
+  dataUrl: string;
+  tags: string[];
+  createdAt: string;
+}
+
+export interface DrawSettings {
+  active: boolean;
+  brushStyle: BrushStyle;
+  strokeColor: string;
+  strokeWidth: number;
+  fillColor: string;
+  autoClose: boolean;
+}
+
+export const MAX_PAGES = 20;
+export const MAX_INTERIOR_PAGES = 18;
+export const MAX_ITEMS_PER_PAGE = 20;

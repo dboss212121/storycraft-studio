@@ -1,0 +1,949 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  MAX_ITEMS_PER_PAGE,
+  MAX_PAGES,
+  type BookType,
+  type BubbleStyle,
+  type CanvasItem,
+  type ComicPanelLayout,
+  type CustomAsset,
+  type DrawSettings,
+  type PageBackground,
+  type ShapeType,
+  type StoryBook,
+  type StoryPage,
+  type StrokeStyle,
+  type StudioTheme,
+  type WordArtPreset,
+} from './types/storybook';
+import { BOOK_TYPES } from './data/bookTypes';
+import { BUBBLE_STYLES, SHAPE_CATALOG, WORDART_PRESETS } from './data/constants';
+import {
+  compressImageFile,
+  deleteBook,
+  deleteCustomAsset,
+  getRecentStickerIds,
+  getStudioTheme,
+  loadBooks,
+  loadCustomAssets,
+  recordRecentSticker,
+  saveBook,
+  saveCustomAsset,
+  setStudioTheme,
+} from './services/storage';
+import { exportBookToJson, importBookFromJson, makeId } from './services/exportService';
+import { ensureStickerBundleLoaded } from './services/stickerCache';
+import { TopBar } from './components/TopBar';
+import { BookshelfView } from './components/BookshelfView';
+import { NewBookModal } from './components/NewBookModal';
+import { AssetDock, type DockTab } from './components/AssetDock';
+import { StoryCanvas } from './components/StoryCanvas';
+import { InspectorPanel } from './components/InspectorPanel';
+import { PageFilmstrip } from './components/PageFilmstrip';
+import { BookReader } from './components/BookReader';
+import { PrintBookView } from './components/PrintBookView';
+
+type AppMode = 'bookshelf' | 'editor' | 'reader';
+
+function cloneBook(book: StoryBook): StoryBook {
+  return JSON.parse(JSON.stringify(book)) as StoryBook;
+}
+
+function createBlankBook(opts: {
+  title: string;
+  author: string;
+  bookType: BookType;
+  interiorPages: number;
+}): StoryBook {
+  const cfg = BOOK_TYPES[opts.bookType];
+  const now = new Date().toISOString();
+
+  const cover: StoryPage = {
+    id: makeId('cover'),
+    role: 'front-cover',
+    background: { type: 'scene', sceneId: cfg.defaultBgId },
+    foregroundId: opts.bookType === 'comic-book' ? 'comic-border' : 'storybook-frame',
+    foregroundOpacity: 0.95,
+    items: [],
+    narration: '',
+    coverMeta: {
+      title: opts.title,
+      subtitle: 'An original story',
+      author: opts.author,
+      textColor: opts.bookType === 'visual-novel' ? '#FFFDF8' : '#2A211B',
+      position: 'top',
+      showBadge: true,
+    },
+  };
+
+  const storyPages: StoryPage[] = Array.from({ length: opts.interiorPages }).map(() => ({
+    id: makeId('page'),
+    role: 'story',
+    background: { type: 'scene', sceneId: cfg.defaultBgId },
+    ...(opts.bookType === 'comic-book' ? { panelLayout: 'split-v' as ComicPanelLayout } : {}),
+    foregroundId: null,
+    foregroundOpacity: 1,
+    items: [],
+    narration: '',
+    speakerName: opts.bookType === 'visual-novel' ? '' : undefined,
+  }));
+
+  const back: StoryPage = {
+    id: makeId('back'),
+    role: 'back-cover',
+    background: { type: 'scene', sceneId: 'warm-paper' },
+    foregroundId: opts.bookType === 'comic-book' ? 'comic-border' : 'storybook-frame',
+    foregroundOpacity: 0.95,
+    items: [],
+    narration: '',
+    backCoverMeta: {
+      blurb: 'Thanks for reading this story!',
+      authorCredit: `By ${opts.author}`,
+      showTheEndStamp: true,
+      showBarcode: true,
+      textColor: '#2A211B',
+    },
+  };
+
+  return {
+    id: makeId('book'),
+    title: opts.title,
+    author: opts.author,
+    bookType: opts.bookType,
+    schemaVersion: 1,
+    createdAt: now,
+    updatedAt: now,
+    pages: [cover, ...storyPages, back],
+  };
+}
+
+export default function App() {
+  const [theme, setTheme] = useState<StudioTheme>(() => {
+    const t = getStudioTheme();
+    document.documentElement.setAttribute('data-theme', t);
+    return t;
+  });
+  const [mode, setMode] = useState<AppMode>('bookshelf');
+  const [books, setBooks] = useState<StoryBook[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [activeBookId, setActiveBookId] = useState<string | null>(null);
+  const [activePageId, setActivePageId] = useState<string | null>(null);
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [dockTab, setDockTab] = useState<DockTab>('stickers');
+  const [showNewModal, setShowNewModal] = useState(false);
+  const [customAssets, setCustomAssets] = useState<CustomAsset[]>([]);
+  const [recentStickerIds, setRecentStickerIds] = useState<string[]>(() =>
+    getRecentStickerIds(),
+  );
+  const [toast, setToast] = useState<string | null>(null);
+  const [drawSettings, setDrawSettings] = useState<DrawSettings>({
+    active: false,
+    brushStyle: 'marker',
+    strokeColor: '#231F20',
+    strokeWidth: 6,
+    fillColor: 'transparent',
+    autoClose: false,
+  });
+
+  // Undo/Redo stacks for the active book
+  const [historyPast, setHistoryPast] = useState<StoryBook[]>([]);
+  const [historyFuture, setHistoryFuture] = useState<StoryBook[]>([]);
+  const pendingSnapshotRef = useRef<StoryBook | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const saveTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 2400);
+  }, []);
+
+  useEffect(() => {
+    void ensureStickerBundleLoaded();
+    (async () => {
+      try {
+        const [loadedBooks, loadedAssets] = await Promise.all([
+          loadBooks(),
+          loadCustomAssets(),
+        ]);
+        setBooks(loadedBooks);
+        setCustomAssets(loadedAssets);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  const activeBook = books.find((b) => b.id === activeBookId) ?? null;
+  const activePageIndex = activeBook
+    ? Math.max(0, activeBook.pages.findIndex((p) => p.id === activePageId))
+    : 0;
+  const activePage = activeBook ? activeBook.pages[activePageIndex] : null;
+  const selectedItem =
+    activePage && selectedItemId
+      ? activePage.items.find((i) => i.id === selectedItemId) ?? null
+      : null;
+
+  const scheduleSave = useCallback((book: StoryBook) => {
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      void saveBook(book);
+    }, 260);
+  }, []);
+
+  const mutateActiveBook = useCallback(
+    (updater: (book: StoryBook) => StoryBook, pushHistory = true) => {
+      setBooks((prev) => {
+        const idx = prev.findIndex((b) => b.id === activeBookId);
+        if (idx === -1) return prev;
+        const current = prev[idx];
+        if (pushHistory) {
+          setHistoryPast((past) => [...past.slice(-29), cloneBook(current)]);
+          setHistoryFuture([]);
+        } else if (!pendingSnapshotRef.current) {
+          pendingSnapshotRef.current = cloneBook(current);
+        }
+        const updated = {
+          ...updater(current),
+          updatedAt: new Date().toISOString(),
+        };
+        scheduleSave(updated);
+        const next = [...prev];
+        next[idx] = updated;
+        return next;
+      });
+    },
+    [activeBookId, scheduleSave],
+  );
+
+  const commitPendingHistory = useCallback(() => {
+    if (pendingSnapshotRef.current) {
+      const snap = pendingSnapshotRef.current;
+      pendingSnapshotRef.current = null;
+      setHistoryPast((past) => [...past.slice(-29), snap]);
+      setHistoryFuture([]);
+    }
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    if (!activeBook || historyPast.length === 0) return;
+    const prevBook = historyPast[historyPast.length - 1];
+    setHistoryPast((past) => past.slice(0, -1));
+    setHistoryFuture((fut) => [cloneBook(activeBook), ...fut.slice(0, 29)]);
+    setBooks((all) => all.map((b) => (b.id === activeBook.id ? prevBook : b)));
+    scheduleSave(prevBook);
+    setSelectedItemId(null);
+  }, [activeBook, historyPast, scheduleSave]);
+
+  const handleRedo = useCallback(() => {
+    if (!activeBook || historyFuture.length === 0) return;
+    const nextBook = historyFuture[0];
+    setHistoryFuture((fut) => fut.slice(1));
+    setHistoryPast((past) => [...past.slice(-29), cloneBook(activeBook)]);
+    setBooks((all) => all.map((b) => (b.id === activeBook.id ? nextBook : b)));
+    scheduleSave(nextBook);
+    setSelectedItemId(null);
+  }, [activeBook, historyFuture, scheduleSave]);
+
+  const handleThemeChange = (next: StudioTheme) => {
+    setTheme(next);
+    setStudioTheme(next);
+  };
+
+  const openBook = (bookId: string, targetMode: 'editor' | 'reader') => {
+    const found = books.find((b) => b.id === bookId);
+    if (!found) return;
+    setActiveBookId(bookId);
+    setActivePageId(found.pages[0]?.id ?? null);
+    setSelectedItemId(null);
+    setHistoryPast([]);
+    setHistoryFuture([]);
+    setDrawSettings((d) => ({ ...d, active: false }));
+    setMode(targetMode);
+  };
+
+  const handleCreateBook = async (opts: {
+    title: string;
+    author: string;
+    bookType: BookType;
+    interiorPages: number;
+  }) => {
+    const newBook = createBlankBook(opts);
+    await saveBook(newBook);
+    setBooks((prev) => [newBook, ...prev]);
+    setShowNewModal(false);
+    setActiveBookId(newBook.id);
+    setActivePageId(newBook.pages[1]?.id ?? newBook.pages[0].id);
+    setSelectedItemId(null);
+    setHistoryPast([]);
+    setHistoryFuture([]);
+    setMode('editor');
+    showToast(`Created "${newBook.title}"`);
+  };
+
+  const handleDuplicateBook = async (bookId: string) => {
+    const found = books.find((b) => b.id === bookId);
+    if (!found) return;
+    const now = new Date().toISOString();
+    const copy: StoryBook = {
+      ...cloneBook(found),
+      id: makeId('book'),
+      title: `${found.title} (Copy)`,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await saveBook(copy);
+    setBooks((prev) => [copy, ...prev]);
+    showToast('Duplicated storybook');
+  };
+
+  const handleDeleteBook = async (bookId: string) => {
+    await deleteBook(bookId);
+    setBooks((prev) => prev.filter((b) => b.id !== bookId));
+    if (activeBookId === bookId) {
+      setActiveBookId(null);
+      setMode('bookshelf');
+    }
+    showToast('Storybook deleted');
+  };
+
+  const handleImportFile = async (file: File) => {
+    try {
+      const existingIds = new Set(books.map((b) => b.id));
+      const imported = await importBookFromJson(file, existingIds);
+      await saveBook(imported);
+      setBooks((prev) => [imported, ...prev]);
+      showToast(`Imported "${imported.title}"`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to import storybook');
+    }
+  };
+
+  const addItemToActivePage = (newItem: CanvasItem) => {
+    if (!activePage) return;
+    if (activePage.items.length >= MAX_ITEMS_PER_PAGE) {
+      showToast(`This page has reached ${MAX_ITEMS_PER_PAGE} / ${MAX_ITEMS_PER_PAGE} items.`);
+      return;
+    }
+    mutateActiveBook((book) => ({
+      ...book,
+      pages: book.pages.map((p) =>
+        p.id === activePage.id ? { ...p, items: [...p.items, newItem] } : p,
+      ),
+    }));
+    setSelectedItemId(newItem.id);
+    setDrawSettings((d) => ({ ...d, active: false }));
+  };
+
+  const nextZIndex = (page: StoryPage) =>
+    page.items.reduce((max, i) => Math.max(max, i.zIndex), 0) + 1;
+
+  const offsetPosition = (count: number): [number, number] => {
+    const jitter = (count % 5) * 3 - 6;
+    return [50 + jitter, 50 + (count % 4) * 2.5 - 4];
+  };
+
+  const handleAddSticker = (
+    sticker: { id: string; name: string; src: string; isCustomUpload?: boolean },
+    dropX?: number,
+    dropY?: number,
+  ) => {
+    if (!activePage) return;
+    const [cx, cy] =
+      dropX !== undefined && dropY !== undefined
+        ? [dropX, dropY]
+        : offsetPosition(activePage.items.length);
+    const sizeBase = activeBook?.bookType === 'visual-novel' ? 18 : 22;
+    addItemToActivePage({
+      id: makeId('stk'),
+      kind: 'sticker',
+      src: sticker.src,
+      name: sticker.name,
+      assetId: sticker.id,
+      isCustomUpload: sticker.isCustomUpload,
+      x: cx,
+      y: cy,
+      width: sizeBase,
+      height: sizeBase,
+      rotation: 0,
+      flipX: false,
+      flipY: false,
+      opacity: 1,
+      layerBand: 'mid',
+      zIndex: nextZIndex(activePage),
+      animations: [],
+    });
+    if (!sticker.isCustomUpload) {
+      setRecentStickerIds(recordRecentSticker(sticker.id));
+    }
+  };
+
+  const handleAddShape = (opts: {
+    shapeType: ShapeType;
+    fillColor: string;
+    strokeColor: string;
+    strokeWidth: number;
+    strokeStyle: StrokeStyle;
+  }) => {
+    if (!activePage) return;
+    const def = SHAPE_CATALOG.find((s) => s.id === opts.shapeType) ?? SHAPE_CATALOG[0];
+    const [cx, cy] = offsetPosition(activePage.items.length);
+    addItemToActivePage({
+      id: makeId('shp'),
+      kind: 'shape',
+      shapeType: opts.shapeType,
+      fillColor: opts.fillColor,
+      strokeColor: opts.strokeColor,
+      strokeWidth: opts.strokeWidth,
+      strokeStyle: opts.strokeStyle,
+      x: cx,
+      y: cy,
+      width: def.defaultW,
+      height: def.defaultH,
+      rotation: 0,
+      flipX: false,
+      flipY: false,
+      opacity: 1,
+      layerBand: 'mid',
+      zIndex: nextZIndex(activePage),
+      animations: [],
+    });
+  };
+
+  const handleAddDialogue = (bubbleStyle: BubbleStyle) => {
+    if (!activePage) return;
+    const preset = BUBBLE_STYLES.find((b) => b.id === bubbleStyle) ?? BUBBLE_STYLES[0];
+    const [cx, cy] = offsetPosition(activePage.items.length);
+    addItemToActivePage({
+      id: makeId('bub'),
+      kind: 'dialogue',
+      bubbleStyle,
+      tailDirection: bubbleStyle === 'narration-box' ? 'none' : 'bottom-left',
+      text: bubbleStyle === 'shout' ? 'WHOA!' : 'Hello there!',
+      fontFamily: preset.defaultFont,
+      fontSize: 15,
+      textColor: preset.defaultText,
+      fillColor: preset.defaultFill,
+      strokeColor: preset.defaultStroke,
+      x: cx,
+      y: Math.max(24, cy - 12),
+      width: 34,
+      height: 20,
+      rotation: 0,
+      flipX: false,
+      flipY: false,
+      opacity: 1,
+      layerBand: 'front',
+      zIndex: nextZIndex(activePage),
+      animations: [],
+    });
+  };
+
+  const handleAddWordArt = (presetId: WordArtPreset) => {
+    if (!activePage) return;
+    const preset = WORDART_PRESETS.find((w) => w.id === presetId) ?? WORDART_PRESETS[0];
+    const [cx, cy] = offsetPosition(activePage.items.length);
+    addItemToActivePage({
+      id: makeId('wa'),
+      kind: 'wordart',
+      text: preset.sampleText,
+      preset: preset.id,
+      fontFamily: preset.fontFamily,
+      fontSize: 36,
+      fillColor: preset.fillColor,
+      strokeColor: preset.strokeColor,
+      curveAmount: preset.curveAmount,
+      x: cx,
+      y: Math.max(22, cy - 18),
+      width: 42,
+      height: 18,
+      rotation: 0,
+      flipX: false,
+      flipY: false,
+      opacity: 1,
+      layerBand: 'front',
+      zIndex: nextZIndex(activePage),
+      animations: [],
+    });
+  };
+
+  const handleAddDrawing = (
+    points: Array<[number, number]>,
+    bounds: { x: number; y: number; width: number; height: number },
+    closed: boolean,
+  ) => {
+    if (!activePage || activePage.items.length >= MAX_ITEMS_PER_PAGE) return;
+    const drawing: CanvasItem = {
+      id: makeId('drw'),
+      kind: 'drawing',
+      points,
+      closed,
+      strokeColor: drawSettings.strokeColor,
+      strokeWidth: drawSettings.strokeWidth,
+      fillColor: closed ? drawSettings.fillColor : 'transparent',
+      brushStyle: drawSettings.brushStyle,
+      x: bounds.x,
+      y: bounds.y,
+      width: bounds.width,
+      height: bounds.height,
+      rotation: 0,
+      flipX: false,
+      flipY: false,
+      opacity: 1,
+      layerBand: 'front',
+      zIndex: nextZIndex(activePage),
+      animations: [],
+    };
+    mutateActiveBook((book) => ({
+      ...book,
+      pages: book.pages.map((p) =>
+        p.id === activePage.id ? { ...p, items: [...p.items, drawing] } : p,
+      ),
+    }));
+  };
+
+  const handleUpdateItem = useCallback(
+    (id: string, patch: Partial<CanvasItem>, commitHistory = false) => {
+      if (!activePage) return;
+      mutateActiveBook(
+        (book) => ({
+          ...book,
+          pages: book.pages.map((p) =>
+            p.id === activePage.id
+              ? {
+                  ...p,
+                  items: p.items.map((item) =>
+                    item.id === id ? ({ ...item, ...patch } as CanvasItem) : item,
+                  ),
+                }
+              : p,
+          ),
+        }),
+        commitHistory,
+      );
+    },
+    [activePage, mutateActiveBook],
+  );
+
+  const handleDeleteItem = useCallback(
+    (id: string) => {
+      if (!activePage) return;
+      mutateActiveBook((book) => ({
+        ...book,
+        pages: book.pages.map((p) =>
+          p.id === activePage.id
+            ? { ...p, items: p.items.filter((i) => i.id !== id) }
+            : p,
+        ),
+      }));
+      if (selectedItemId === id) setSelectedItemId(null);
+    },
+    [activePage, selectedItemId, mutateActiveBook],
+  );
+
+  const handleDuplicateItem = (id: string) => {
+    if (!activePage || activePage.items.length >= MAX_ITEMS_PER_PAGE) return;
+    const target = activePage.items.find((i) => i.id === id);
+    if (!target) return;
+    const copy: CanvasItem = {
+      ...JSON.parse(JSON.stringify(target)),
+      id: makeId(target.kind.slice(0, 3)),
+      x: Math.min(92, target.x + 4),
+      y: Math.min(92, target.y + 4),
+      zIndex: nextZIndex(activePage),
+    };
+    addItemToActivePage(copy);
+  };
+
+  const handleReorderItem = (
+    id: string,
+    action: 'back' | 'backward' | 'forward' | 'front',
+  ) => {
+    if (!activePage) return;
+    mutateActiveBook((book) => ({
+      ...book,
+      pages: book.pages.map((p) => {
+        if (p.id !== activePage.id) return p;
+        const idx = p.items.findIndex((i) => i.id === id);
+        if (idx === -1) return p;
+        const target = p.items[idx];
+        const minZ = p.items.reduce((m, i) => Math.min(m, i.zIndex), 0);
+        const maxZ = p.items.reduce((m, i) => Math.max(m, i.zIndex), 0);
+        const updated = p.items.map((item) => {
+          if (item.id !== id) return item;
+          if (action === 'back') return { ...item, layerBand: 'back' as const, zIndex: minZ - 1 };
+          if (action === 'front') return { ...item, layerBand: 'front' as const, zIndex: maxZ + 1 };
+          if (action === 'backward') return { ...item, zIndex: target.zIndex - 1.5 };
+          return { ...item, zIndex: target.zIndex + 1.5 };
+        });
+        return { ...p, items: updated };
+      }),
+    }));
+  };
+
+  const handleSetBackground = (bg: PageBackground, panelIndex?: number) => {
+    if (!activePage) return;
+    mutateActiveBook((book) => ({
+      ...book,
+      pages: book.pages.map((p) => {
+        if (p.id !== activePage.id) return p;
+        if (panelIndex !== undefined) {
+          return {
+            ...p,
+            panelBackgrounds: {
+              ...(p.panelBackgrounds ?? {}),
+              [panelIndex]: bg,
+            },
+          };
+        }
+        return { ...p, background: bg };
+      }),
+    }));
+  };
+
+  const handleAddPage = () => {
+    if (!activeBook || activeBook.pages.length >= MAX_PAGES) return;
+    const cfg = BOOK_TYPES[activeBook.bookType];
+    const newPage: StoryPage = {
+      id: makeId('page'),
+      role: 'story',
+      background: { type: 'scene', sceneId: cfg.defaultBgId },
+      ...(activeBook.bookType === 'comic-book'
+        ? { panelLayout: 'split-v' as ComicPanelLayout }
+        : {}),
+      foregroundId: null,
+      foregroundOpacity: 1,
+      items: [],
+      narration: '',
+    };
+    mutateActiveBook((book) => {
+      const insertAt = Math.max(1, book.pages.length - 1);
+      const nextPages = [...book.pages];
+      nextPages.splice(insertAt, 0, newPage);
+      return { ...book, pages: nextPages };
+    });
+    setActivePageId(newPage.id);
+    setSelectedItemId(null);
+    showToast('Added new story page');
+  };
+
+  const handleDuplicatePage = () => {
+    if (!activeBook || !activePage || activePage.role !== 'story' || activeBook.pages.length >= MAX_PAGES) {
+      return;
+    }
+    const copy: StoryPage = {
+      ...JSON.parse(JSON.stringify(activePage)),
+      id: makeId('page'),
+    };
+    mutateActiveBook((book) => {
+      const idx = book.pages.findIndex((p) => p.id === activePage.id);
+      const nextPages = [...book.pages];
+      nextPages.splice(idx + 1, 0, copy);
+      return { ...book, pages: nextPages };
+    });
+    setActivePageId(copy.id);
+    setSelectedItemId(null);
+  };
+
+  const handleDeletePage = () => {
+    if (!activeBook || !activePage || activePage.role !== 'story' || activeBook.pages.length <= 3) {
+      return;
+    }
+    const idx = activeBook.pages.findIndex((p) => p.id === activePage.id);
+    const fallback = activeBook.pages[Math.max(1, idx - 1)];
+    mutateActiveBook((book) => ({
+      ...book,
+      pages: book.pages.filter((p) => p.id !== activePage.id),
+    }));
+    setActivePageId(fallback.id);
+    setSelectedItemId(null);
+  };
+
+  const handleMovePage = (dir: -1 | 1) => {
+    if (!activeBook || !activePage || activePage.role !== 'story') return;
+    const idx = activeBook.pages.findIndex((p) => p.id === activePage.id);
+    const targetIdx = idx + dir;
+    if (targetIdx < 1 || targetIdx > activeBook.pages.length - 2) return;
+    mutateActiveBook((book) => {
+      const next = [...book.pages];
+      const [moved] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, moved);
+      return { ...book, pages: next };
+    });
+  };
+
+  const handleUploadAsset = async (file: File, kind: 'sticker' | 'background') => {
+    try {
+      const dataUrl = await compressImageFile(file, kind === 'background' ? 1200 : 600);
+      const cleanName = file.name.replace(/\.[^.]+$/, '').slice(0, 28) || 'Upload';
+      const asset: CustomAsset = {
+        id: makeId('upl'),
+        kind,
+        name: cleanName,
+        dataUrl,
+        tags: cleanName.toLowerCase().split(/[\s_-]+/).filter(Boolean),
+        createdAt: new Date().toISOString(),
+      };
+      await saveCustomAsset(asset);
+      setCustomAssets((prev) => [asset, ...prev]);
+      showToast(`Uploaded ${cleanName}`);
+    } catch {
+      showToast('Could not upload image file.');
+    }
+  };
+
+  const handleDeleteCustomAsset = async (assetId: string) => {
+    await deleteCustomAsset(assetId);
+    setCustomAssets((prev) => prev.filter((a) => a.id !== assetId));
+  };
+
+  // Global editor keyboard shortcuts
+  useEffect(() => {
+    if (mode !== 'editor') return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        if (!isInput) {
+          e.preventDefault();
+          handleUndo();
+        }
+      } else if (
+        (e.metaKey || e.ctrlKey) &&
+        (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))
+      ) {
+        if (!isInput) {
+          e.preventDefault();
+          handleRedo();
+        }
+      } else if (e.key === 'Escape') {
+        if (drawSettings.active) {
+          setDrawSettings((d) => ({ ...d, active: false }));
+        } else {
+          setSelectedItemId(null);
+        }
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedItemId && !isInput) {
+        e.preventDefault();
+        handleDeleteItem(selectedItemId);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mode, selectedItemId, drawSettings.active, handleUndo, handleRedo, handleDeleteItem]);
+
+  return (
+    <>
+      <div className="app-screen-only" style={{ width: '100%', height: '100%' }}>
+        <input
+          ref={importInputRef}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void handleImportFile(f);
+            e.target.value = '';
+          }}
+        />
+
+        {mode === 'bookshelf' && (
+          <div className="bookshelf-shell">
+            <TopBar
+              mode="bookshelf"
+              book={null}
+              theme={theme}
+              onThemeChange={handleThemeChange}
+              onGoBookshelf={() => setMode('bookshelf')}
+              onImportJson={() => importInputRef.current?.click()}
+              onNewBook={() => setShowNewModal(true)}
+            />
+            {loading ? (
+              <div style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-muted)' }}>
+                Loading your bookshelf…
+              </div>
+            ) : (
+              <BookshelfView
+                books={books}
+                onOpenEditor={(id) => openBook(id, 'editor')}
+                onOpenReader={(id) => openBook(id, 'reader')}
+                onNewBook={() => setShowNewModal(true)}
+                onImportJson={() => importInputRef.current?.click()}
+                onDuplicate={(id) => void handleDuplicateBook(id)}
+                onExport={exportBookToJson}
+                onDelete={(id) => void handleDeleteBook(id)}
+              />
+            )}
+          </div>
+        )}
+
+        {mode === 'editor' && activeBook && activePage && (
+          <div className="editor-shell">
+            <TopBar
+              mode="editor"
+              book={activeBook}
+              theme={theme}
+              onThemeChange={handleThemeChange}
+              onGoBookshelf={() => setMode('bookshelf')}
+              onGoReader={() => {
+                setSelectedItemId(null);
+                setDrawSettings((d) => ({ ...d, active: false }));
+                setMode('reader');
+              }}
+              onTitleChange={(title) =>
+                mutateActiveBook((b) => ({ ...b, title }), false)
+              }
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              canUndo={historyPast.length > 0}
+              canRedo={historyFuture.length > 0}
+              onExportJson={() => exportBookToJson(activeBook)}
+              onPrint={() => window.print()}
+            />
+
+            <div className="editor-workspace">
+              <AssetDock
+                activeTab={dockTab}
+                onTabChange={setDockTab}
+                bookType={activeBook.bookType}
+                page={activePage}
+                isPageFull={activePage.items.length >= MAX_ITEMS_PER_PAGE}
+                recentStickerIds={recentStickerIds}
+                customAssets={customAssets}
+                drawSettings={drawSettings}
+                onDrawSettingsChange={setDrawSettings}
+                onAddSticker={(s) => handleAddSticker(s)}
+                onAddShape={handleAddShape}
+                onAddDialogue={handleAddDialogue}
+                onAddWordArt={handleAddWordArt}
+                onSetBackground={handleSetBackground}
+                onSetForeground={(fgId) =>
+                  mutateActiveBook((b) => ({
+                    ...b,
+                    pages: b.pages.map((p) =>
+                      p.id === activePage.id ? { ...p, foregroundId: fgId } : p,
+                    ),
+                  }))
+                }
+                onSetForegroundOpacity={(opacity) =>
+                  mutateActiveBook(
+                    (b) => ({
+                      ...b,
+                      pages: b.pages.map((p) =>
+                        p.id === activePage.id ? { ...p, foregroundOpacity: opacity } : p,
+                      ),
+                    }),
+                    false,
+                  )
+                }
+                onUploadAsset={(f, k) => void handleUploadAsset(f, k)}
+                onDeleteCustomAsset={(id) => void handleDeleteCustomAsset(id)}
+              />
+
+              <StoryCanvas
+                page={activePage}
+                pageIndex={activePageIndex}
+                totalPages={activeBook.pages.length}
+                bookType={activeBook.bookType}
+                selectedItemId={selectedItemId}
+                drawSettings={drawSettings}
+                onSelectItem={setSelectedItemId}
+                onUpdateItem={handleUpdateItem}
+                onCommitHistory={commitPendingHistory}
+                onDeleteItem={handleDeleteItem}
+                onDuplicateItem={handleDuplicateItem}
+                onDropSticker={(s, x, y) => handleAddSticker(s, x, y)}
+                onAddDrawing={handleAddDrawing}
+                onStopDrawMode={() => setDrawSettings((d) => ({ ...d, active: false }))}
+                onUpdatePageMeta={(patch) =>
+                  mutateActiveBook(
+                    (b) => ({
+                      ...b,
+                      pages: b.pages.map((p) =>
+                        p.id === activePage.id ? { ...p, ...patch } : p,
+                      ),
+                    }),
+                    false,
+                  )
+                }
+              />
+
+              <InspectorPanel
+                page={activePage}
+                bookType={activeBook.bookType}
+                selectedItem={selectedItem}
+                onSelectItem={setSelectedItemId}
+                onUpdateItem={handleUpdateItem}
+                onReorderItem={handleReorderItem}
+                onDuplicateItem={handleDuplicateItem}
+                onDeleteItem={handleDeleteItem}
+                onSetComicLayout={(layout) =>
+                  mutateActiveBook((b) => ({
+                    ...b,
+                    pages: b.pages.map((p) =>
+                      p.id === activePage.id ? { ...p, panelLayout: layout } : p,
+                    ),
+                  }))
+                }
+                onClearForeground={() =>
+                  mutateActiveBook((b) => ({
+                    ...b,
+                    pages: b.pages.map((p) =>
+                      p.id === activePage.id ? { ...p, foregroundId: null } : p,
+                    ),
+                  }))
+                }
+              />
+            </div>
+
+            <PageFilmstrip
+              pages={activeBook.pages}
+              bookType={activeBook.bookType}
+              activePageId={activePage.id}
+              onSelectPage={(id) => {
+                setActivePageId(id);
+                setSelectedItemId(null);
+              }}
+              onAddPage={handleAddPage}
+              onDuplicatePage={handleDuplicatePage}
+              onDeletePage={handleDeletePage}
+              onMovePage={handleMovePage}
+            />
+          </div>
+        )}
+
+        {mode === 'reader' && activeBook && (
+          <div className="reader-shell">
+            <TopBar
+              mode="reader"
+              book={activeBook}
+              theme={theme}
+              onThemeChange={handleThemeChange}
+              onGoBookshelf={() => setMode('bookshelf')}
+              onGoEditor={() => setMode('editor')}
+              onPrint={() => window.print()}
+            />
+            <BookReader
+              book={activeBook}
+              initialPageIndex={0}
+              onExit={() => setMode('editor')}
+            />
+          </div>
+        )}
+
+        {showNewModal && (
+          <NewBookModal
+            onClose={() => setShowNewModal(false)}
+            onCreate={(opts) => void handleCreateBook(opts)}
+          />
+        )}
+
+        {toast && <div className="toast" role="status">{toast}</div>}
+      </div>
+
+      {/* Dedicated Print / Save PDF Layout */}
+      {activeBook && <PrintBookView book={activeBook} />}
+    </>
+  );
+}

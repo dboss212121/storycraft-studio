@@ -1,0 +1,740 @@
+import {
+  ArrowDown,
+  ArrowDownToLine,
+  ArrowUp,
+  ArrowUpToLine,
+  Copy,
+  FlipHorizontal2,
+  FlipVertical2,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
+import {
+  BUBBLE_STYLES,
+  COLOR_SWATCHES,
+  SHAPE_CATALOG,
+  STORY_FONTS,
+  TAIL_DIRECTIONS,
+  WORDART_PRESETS,
+} from '../data/constants';
+import { COMIC_PANEL_LAYOUTS } from '../data/bookTypes';
+import {
+  MAX_ITEMS_PER_PAGE,
+  type BookType,
+  type BubbleStyle,
+  type CanvasItem,
+  type ComicPanelLayout,
+  type LayerBand,
+  type ShapeType,
+  type StoryPage,
+  type StrokeStyle,
+  type TailDirection,
+  type WordArtPreset,
+} from '../types/storybook';
+import { sortCanvasItems } from './PageRenderer';
+
+interface InspectorPanelProps {
+  page: StoryPage;
+  bookType: BookType;
+  selectedItem: CanvasItem | null;
+  onSelectItem: (id: string | null) => void;
+  onUpdateItem: (id: string, patch: Partial<CanvasItem>, commitHistory?: boolean) => void;
+  onReorderItem: (id: string, action: 'back' | 'backward' | 'forward' | 'front') => void;
+  onDuplicateItem: (id: string) => void;
+  onDeleteItem: (id: string) => void;
+  onSetComicLayout: (layout: ComicPanelLayout) => void;
+  onClearForeground: () => void;
+}
+
+export function InspectorPanel({
+  page,
+  bookType,
+  selectedItem,
+  onSelectItem,
+  onUpdateItem,
+  onReorderItem,
+  onDuplicateItem,
+  onDeleteItem,
+  onSetComicLayout,
+  onClearForeground,
+}: InspectorPanelProps) {
+  const isPageFull = page.items.length >= MAX_ITEMS_PER_PAGE;
+  const sortedItems = sortCanvasItems(page.items).reverse();
+
+  return (
+    <aside className="inspector-panel" aria-label="Item and page inspector">
+      <div className="inspector-header">
+        <h2>
+          {selectedItem
+            ? selectedItem.kind === 'sticker'
+              ? `Sticker · ${selectedItem.name}`
+              : selectedItem.kind === 'shape'
+                ? 'Shape / Arrow'
+                : selectedItem.kind === 'dialogue'
+                  ? 'Dialogue Bubble'
+                  : selectedItem.kind === 'wordart'
+                    ? 'WordArt'
+                    : 'Freehand Drawing'
+            : 'Page Inspector'}
+        </h2>
+        {selectedItem && (
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => onSelectItem(null)}
+          >
+            Done
+          </button>
+        )}
+      </div>
+
+      <div className="inspector-scroll">
+        {/* ================= SELECTED ITEM CONTROLS ================= */}
+        {selectedItem ? (
+          <>
+            {/* Layer Band & Z-Order */}
+            <div className="inspector-section">
+              <div className="inspector-section-title">Layer Depth</div>
+              <div className="segmented">
+                {(['back', 'mid', 'front'] as LayerBand[]).map((band) => (
+                  <button
+                    key={band}
+                    type="button"
+                    className={selectedItem.layerBand === band ? 'active' : ''}
+                    onClick={() => onUpdateItem(selectedItem.id, { layerBand: band }, true)}
+                  >
+                    {band[0].toUpperCase() + band.slice(1)}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-icon"
+                  style={{ width: '100%' }}
+                  title="Send to Back"
+                  onClick={() => onReorderItem(selectedItem.id, 'back')}
+                >
+                  <ArrowDownToLine size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-icon"
+                  style={{ width: '100%' }}
+                  title="Send Backward"
+                  onClick={() => onReorderItem(selectedItem.id, 'backward')}
+                >
+                  <ArrowDown size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-icon"
+                  style={{ width: '100%' }}
+                  title="Bring Forward"
+                  onClick={() => onReorderItem(selectedItem.id, 'forward')}
+                >
+                  <ArrowUp size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-icon"
+                  style={{ width: '100%' }}
+                  title="Bring to Front"
+                  onClick={() => onReorderItem(selectedItem.id, 'front')}
+                >
+                  <ArrowUpToLine size={14} />
+                </button>
+              </div>
+            </div>
+
+            {/* Transform */}
+            <div className="inspector-section">
+              <div className="inspector-section-title">Transform</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() =>
+                    onUpdateItem(selectedItem.id, { flipX: !selectedItem.flipX }, true)
+                  }
+                  title="Flip Horizontal"
+                >
+                  <FlipHorizontal2 size={14} />
+                  Flip H
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() =>
+                    onUpdateItem(selectedItem.id, { flipY: !selectedItem.flipY }, true)
+                  }
+                  title="Flip Vertical"
+                >
+                  <FlipVertical2 size={14} />
+                  Flip V
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => onUpdateItem(selectedItem.id, { rotation: 0 }, true)}
+                  title="Reset Rotation"
+                >
+                  <RotateCcw size={14} />
+                  0°
+                </button>
+              </div>
+
+              <div className="field">
+                <label>Rotation ({selectedItem.rotation}°)</label>
+                <div className="slider-row">
+                  <input
+                    type="range"
+                    min={-180}
+                    max={180}
+                    value={selectedItem.rotation}
+                    onChange={(e) =>
+                      onUpdateItem(selectedItem.id, { rotation: Number(e.target.value) }, false)
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="field">
+                <label>Opacity ({Math.round(selectedItem.opacity * 100)}%)</label>
+                <div className="slider-row">
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={1}
+                    step={0.05}
+                    value={selectedItem.opacity}
+                    onChange={(e) =>
+                      onUpdateItem(selectedItem.id, { opacity: Number(e.target.value) }, false)
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* SHAPE / ARROW / LINE */}
+            {selectedItem.kind === 'shape' && (
+              <div className="inspector-section">
+                <div className="inspector-section-title">Shape Style</div>
+                <div className="field">
+                  <label>Shape Type</label>
+                  <select
+                    value={selectedItem.shapeType}
+                    onChange={(e) =>
+                      onUpdateItem(
+                        selectedItem.id,
+                        { shapeType: e.target.value as ShapeType },
+                        true,
+                      )
+                    }
+                  >
+                    {SHAPE_CATALOG.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field">
+                  <label>Fill Color</label>
+                  <div className="swatch-grid">
+                    <button
+                      type="button"
+                      className={`swatch swatch-transparent ${selectedItem.fillColor === 'transparent' ? 'active' : ''}`}
+                      onClick={() =>
+                        onUpdateItem(selectedItem.id, { fillColor: 'transparent' }, true)
+                      }
+                      title="No fill"
+                    />
+                    {COLOR_SWATCHES.slice(0, 15).map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        className={`swatch ${selectedItem.fillColor === hex ? 'active' : ''}`}
+                        style={{ background: hex }}
+                        onClick={() => onUpdateItem(selectedItem.id, { fillColor: hex }, true)}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label>Border / Line Color</label>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <input
+                      type="color"
+                      value={selectedItem.strokeColor}
+                      onChange={(e) =>
+                        onUpdateItem(selectedItem.id, { strokeColor: e.target.value }, false)
+                      }
+                      style={{ width: 34, height: 30, border: 'none', padding: 0, background: 'none' }}
+                    />
+                    <select
+                      value={selectedItem.strokeStyle}
+                      onChange={(e) =>
+                        onUpdateItem(
+                          selectedItem.id,
+                          { strokeStyle: e.target.value as StrokeStyle },
+                          true,
+                        )
+                      }
+                      style={{ flex: 1 }}
+                    >
+                      <option value="solid">Solid</option>
+                      <option value="dashed">Dashed</option>
+                      <option value="dotted">Dotted</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label>Border Thickness ({selectedItem.strokeWidth}px)</label>
+                  <input
+                    type="range"
+                    min={0}
+                    max={14}
+                    value={selectedItem.strokeWidth}
+                    onChange={(e) =>
+                      onUpdateItem(
+                        selectedItem.id,
+                        { strokeWidth: Number(e.target.value) },
+                        false,
+                      )
+                    }
+                    style={{ accentColor: 'var(--primary)' }}
+                  />
+                </div>
+
+                <div className="field">
+                  <label>Inside Label (optional)</label>
+                  <input
+                    type="text"
+                    value={selectedItem.label || ''}
+                    placeholder="Type a short label..."
+                    onChange={(e) =>
+                      onUpdateItem(selectedItem.id, { label: e.target.value }, false)
+                    }
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* FREEHAND DRAWING */}
+            {selectedItem.kind === 'drawing' && (
+              <div className="inspector-section">
+                <div className="inspector-section-title">Drawing &amp; Fill</div>
+                <div className="field">
+                  <label>Fill Color</label>
+                  <div className="swatch-grid">
+                    <button
+                      type="button"
+                      className={`swatch swatch-transparent ${selectedItem.fillColor === 'transparent' ? 'active' : ''}`}
+                      title="No fill"
+                      onClick={() =>
+                        onUpdateItem(selectedItem.id, { fillColor: 'transparent' }, true)
+                      }
+                    />
+                    {COLOR_SWATCHES.slice(0, 15).map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        className={`swatch ${selectedItem.fillColor === hex ? 'active' : ''}`}
+                        style={{ background: hex }}
+                        onClick={() =>
+                          onUpdateItem(
+                            selectedItem.id,
+                            { fillColor: hex, closed: true },
+                            true,
+                          )
+                        }
+                      />
+                    ))}
+                  </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={selectedItem.closed}
+                      onChange={(e) =>
+                        onUpdateItem(selectedItem.id, { closed: e.target.checked }, true)
+                      }
+                    />
+                    Close shape for filling
+                  </label>
+                </div>
+
+                <div className="field">
+                  <label>Stroke Color</label>
+                  <div className="swatch-grid">
+                    {COLOR_SWATCHES.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        className={`swatch ${selectedItem.strokeColor === hex ? 'active' : ''}`}
+                        style={{ background: hex }}
+                        onClick={() =>
+                          onUpdateItem(selectedItem.id, { strokeColor: hex }, true)
+                        }
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label>Brush Width ({selectedItem.strokeWidth}px)</label>
+                  <input
+                    type="range"
+                    min={1}
+                    max={24}
+                    value={selectedItem.strokeWidth}
+                    onChange={(e) =>
+                      onUpdateItem(
+                        selectedItem.id,
+                        { strokeWidth: Number(e.target.value) },
+                        false,
+                      )
+                    }
+                    style={{ accentColor: 'var(--primary)' }}
+                  />
+                </div>
+
+                <div className="segmented">
+                  {(['marker', 'crayon', 'ink'] as const).map((style) => (
+                    <button
+                      key={style}
+                      type="button"
+                      className={selectedItem.brushStyle === style ? 'active' : ''}
+                      onClick={() =>
+                        onUpdateItem(selectedItem.id, { brushStyle: style }, true)
+                      }
+                    >
+                      {style[0].toUpperCase() + style.slice(1)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* DIALOGUE BUBBLE */}
+            {selectedItem.kind === 'dialogue' && (
+              <div className="inspector-section">
+                <div className="inspector-section-title">Bubble Settings</div>
+                <div className="field">
+                  <label>Text</label>
+                  <textarea
+                    value={selectedItem.text}
+                    onChange={(e) =>
+                      onUpdateItem(selectedItem.id, { text: e.target.value }, false)
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>Bubble Style</label>
+                  <select
+                    value={selectedItem.bubbleStyle}
+                    onChange={(e) =>
+                      onUpdateItem(
+                        selectedItem.id,
+                        { bubbleStyle: e.target.value as BubbleStyle },
+                        true,
+                      )
+                    }
+                  >
+                    {BUBBLE_STYLES.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Tail Direction</label>
+                  <select
+                    value={selectedItem.tailDirection}
+                    onChange={(e) =>
+                      onUpdateItem(
+                        selectedItem.id,
+                        { tailDirection: e.target.value as TailDirection },
+                        true,
+                      )
+                    }
+                  >
+                    {TAIL_DIRECTIONS.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Font</label>
+                  <select
+                    value={selectedItem.fontFamily}
+                    onChange={(e) =>
+                      onUpdateItem(selectedItem.id, { fontFamily: e.target.value }, true)
+                    }
+                  >
+                    {STORY_FONTS.map((f) => (
+                      <option key={f.id} value={f.css}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Text Size ({selectedItem.fontSize}px)</label>
+                  <input
+                    type="range"
+                    min={10}
+                    max={30}
+                    value={selectedItem.fontSize}
+                    onChange={(e) =>
+                      onUpdateItem(selectedItem.id, { fontSize: Number(e.target.value) }, false)
+                    }
+                    style={{ accentColor: 'var(--primary)' }}
+                  />
+                </div>
+                <div style={{ display: 'flex', gap: 10 }}>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label>Fill</label>
+                    <input
+                      type="color"
+                      value={selectedItem.fillColor}
+                      onChange={(e) =>
+                        onUpdateItem(selectedItem.id, { fillColor: e.target.value }, false)
+                      }
+                      style={{ width: '100%', height: 28, border: 'none', padding: 0, background: 'none' }}
+                    />
+                  </div>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label>Border</label>
+                    <input
+                      type="color"
+                      value={selectedItem.strokeColor}
+                      onChange={(e) =>
+                        onUpdateItem(selectedItem.id, { strokeColor: e.target.value }, false)
+                      }
+                      style={{ width: '100%', height: 28, border: 'none', padding: 0, background: 'none' }}
+                    />
+                  </div>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label>Text</label>
+                    <input
+                      type="color"
+                      value={selectedItem.textColor}
+                      onChange={(e) =>
+                        onUpdateItem(selectedItem.id, { textColor: e.target.value }, false)
+                      }
+                      style={{ width: '100%', height: 28, border: 'none', padding: 0, background: 'none' }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* WORDART */}
+            {selectedItem.kind === 'wordart' && (
+              <div className="inspector-section">
+                <div className="inspector-section-title">WordArt Settings</div>
+                <div className="field">
+                  <label>WordArt Text</label>
+                  <input
+                    type="text"
+                    value={selectedItem.text}
+                    onChange={(e) =>
+                      onUpdateItem(selectedItem.id, { text: e.target.value }, false)
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>Style Preset</label>
+                  <select
+                    value={selectedItem.preset}
+                    onChange={(e) => {
+                      const p = WORDART_PRESETS.find((x) => x.id === e.target.value);
+                      if (p) {
+                        onUpdateItem(
+                          selectedItem.id,
+                          {
+                            preset: p.id as WordArtPreset,
+                            fontFamily: p.fontFamily,
+                            fillColor: p.fillColor,
+                            strokeColor: p.strokeColor,
+                            curveAmount: p.curveAmount,
+                          },
+                          true,
+                        );
+                      }
+                    }}
+                  >
+                    {WORDART_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Arc Curve ({selectedItem.curveAmount})</label>
+                  <input
+                    type="range"
+                    min={-40}
+                    max={40}
+                    value={selectedItem.curveAmount}
+                    onChange={(e) =>
+                      onUpdateItem(
+                        selectedItem.id,
+                        { curveAmount: Number(e.target.value) },
+                        false,
+                      )
+                    }
+                    style={{ accentColor: 'var(--primary)' }}
+                  />
+                </div>
+                <div style={{ display: 'flex', gap: 10 }}>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label>Fill</label>
+                    <input
+                      type="color"
+                      value={selectedItem.fillColor}
+                      onChange={(e) =>
+                        onUpdateItem(selectedItem.id, { fillColor: e.target.value }, false)
+                      }
+                      style={{ width: '100%', height: 28, border: 'none', padding: 0, background: 'none' }}
+                    />
+                  </div>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label>Outline</label>
+                    <input
+                      type="color"
+                      value={selectedItem.strokeColor}
+                      onChange={(e) =>
+                        onUpdateItem(selectedItem.id, { strokeColor: e.target.value }, false)
+                      }
+                      style={{ width: '100%', height: 28, border: 'none', padding: 0, background: 'none' }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Duplicate / Delete */}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ flex: 1 }}
+                disabled={isPageFull}
+                onClick={() => onDuplicateItem(selectedItem.id)}
+              >
+                <Copy size={13} />
+                Duplicate
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                style={{ flex: 1 }}
+                onClick={() => onDeleteItem(selectedItem.id)}
+              >
+                <Trash2 size={13} />
+                Delete
+              </button>
+            </div>
+          </>
+        ) : (
+          /* ================= PAGE OVERVIEW (NOTHING SELECTED) ================= */
+          <>
+            {bookType === 'comic-book' && page.role === 'story' && (
+              <div className="inspector-section">
+                <div className="inspector-section-title">Comic Panel Layout</div>
+                <div className="layout-picker">
+                  {COMIC_PANEL_LAYOUTS.map((layout) => {
+                    const active = (page.panelLayout ?? 'single') === layout.id;
+                    return (
+                      <button
+                        key={layout.id}
+                        type="button"
+                        className={`layout-tile ${active ? 'active' : ''}`}
+                        onClick={() => onSetComicLayout(layout.id)}
+                      >
+                        <svg viewBox="0 0 100 100" style={{ width: 38, height: 38 }}>
+                          {layout.panels.map((p) => (
+                            <rect
+                              key={p.index}
+                              x={p.x}
+                              y={p.y}
+                              width={p.w}
+                              height={p.h}
+                              fill={active ? 'var(--primary-soft)' : 'var(--surface-subtle)'}
+                              stroke="currentColor"
+                              strokeWidth="4"
+                              rx="2"
+                            />
+                          ))}
+                        </svg>
+                        <span>{layout.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="inspector-section">
+              <div className="inspector-section-title">
+                Page Items ({page.items.length} / {MAX_ITEMS_PER_PAGE})
+              </div>
+              {sortedItems.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-faint)', lineHeight: 1.45 }}>
+                  This page is blank. Add stickers, shapes, arrows, speech bubbles, WordArt, or
+                  drawings from the left panel!
+                </p>
+              ) : (
+                <div className="layer-list">
+                  {sortedItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="layer-row"
+                      onClick={() => onSelectItem(item.id)}
+                    >
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {item.kind === 'sticker'
+                          ? item.name
+                          : item.kind === 'dialogue'
+                            ? `💬 ${item.text.slice(0, 14) || 'Bubble'}`
+                            : item.kind === 'wordart'
+                              ? `✨ ${item.text.slice(0, 14) || 'WordArt'}`
+                              : item.kind === 'drawing'
+                                ? '🖌 Sketch'
+                                : `Shape: ${item.shapeType}`}
+                      </span>
+                      <span className="layer-row-badge">{item.layerBand}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {page.foregroundId && (
+              <div className="inspector-section">
+                <div className="inspector-section-title">Active Foreground</div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={onClearForeground}
+                >
+                  Remove Foreground Overlay
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </aside>
+  );
+}
