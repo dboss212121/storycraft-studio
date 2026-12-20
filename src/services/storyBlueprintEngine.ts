@@ -769,20 +769,19 @@ export function analyzeStoryPrompt(
   const propMatches: StickerCatalogEntry[] = [];
 
   for (const tok of normalizedTokens) {
-    if (castMatches.length < 2) {
-      const charHit = findStickerByToken(tok, ['animals', 'characters'], usedIds);
-      if (charHit) {
-        usedIds.add(charHit.id);
-        castMatches.push(charHit);
-        continue;
-      }
-    }
-    if (propMatches.length < 3) {
-      const propHit = findStickerByToken(tok, ['vehicles', 'buildings', 'items', 'nature'], usedIds);
-      if (propHit) {
-        usedIds.add(propHit.id);
-        propMatches.push(propHit);
-      }
+    const hit = findStickerByToken(
+      tok,
+      ['animals', 'characters', 'vehicles', 'buildings', 'items', 'nature'],
+      usedIds,
+    );
+    if (!hit) continue;
+    const isCast = hit.category === 'animals' || hit.category === 'characters';
+    if (isCast && castMatches.length < 2) {
+      usedIds.add(hit.id);
+      castMatches.push(hit);
+    } else if (!isCast && propMatches.length < 3) {
+      usedIds.add(hit.id);
+      propMatches.push(hit);
     }
   }
 
