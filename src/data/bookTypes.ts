@@ -128,11 +128,20 @@ export const COMIC_PANEL_LAYOUTS: ComicLayoutDefinition[] = [
   },
   {
     id: 'three-strip',
-    label: '3 Strip',
+    label: '3 Rows',
     panels: [
       { index: 0, x: 2, y: 2, w: 96, h: 30 },
       { index: 1, x: 2, y: 35, w: 96, h: 30 },
       { index: 2, x: 2, y: 68, w: 96, h: 30 },
+    ],
+  },
+  {
+    id: 'three-columns',
+    label: '3 Side',
+    panels: [
+      { index: 0, x: 2, y: 2, w: 30, h: 96 },
+      { index: 1, x: 35, y: 2, w: 30, h: 96 },
+      { index: 2, x: 68, y: 2, w: 30, h: 96 },
     ],
   },
   {
@@ -142,6 +151,15 @@ export const COMIC_PANEL_LAYOUTS: ComicLayoutDefinition[] = [
       { index: 0, x: 2, y: 2, w: 96, h: 52 },
       { index: 1, x: 2, y: 57, w: 46.5, h: 41 },
       { index: 2, x: 51.5, y: 57, w: 46.5, h: 41 },
+    ],
+  },
+  {
+    id: 'three-hero-bottom',
+    label: '2 + Hero',
+    panels: [
+      { index: 0, x: 2, y: 2, w: 46.5, h: 41 },
+      { index: 1, x: 51.5, y: 2, w: 46.5, h: 41 },
+      { index: 2, x: 2, y: 46, w: 96, h: 52 },
     ],
   },
   {

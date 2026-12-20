@@ -11,7 +11,9 @@ export type ComicPanelLayout =
   | 'split-h'
   | 'split-v'
   | 'three-strip'
+  | 'three-columns'
   | 'three-hero'
+  | 'three-hero-bottom'
   | 'four-grid';
 
 export type LayerBand = 'back' | 'mid' | 'front';
@@ -54,6 +56,8 @@ export interface AnimationTrack {
 export interface CanvasItemBase {
   id: string;
   kind: 'sticker' | 'shape' | 'dialogue' | 'wordart' | 'drawing';
+  /** Optional user-assigned friendly name shown in the right Inspector list */
+  customLabel?: string;
   /** Center X position as 0–100% of canvas width */
   x: number;
   /** Center Y position as 0–100% of canvas height */
@@ -77,6 +81,8 @@ export interface StickerItem extends CanvasItemBase {
   name: string;
   assetId?: string;
   isCustomUpload?: boolean;
+  /** Map of original uppercase SVG hex color -> replacement hex color */
+  colorOverrides?: Record<string, string>;
 }
 
 export type ShapeType =
@@ -186,6 +192,8 @@ export interface PageBackground {
   gradientTo?: string;
   gradientAngle?: number;
   imageDataUrl?: string;
+  /** Map of original uppercase SVG hex color -> replacement hex color for scene backgrounds */
+  colorOverrides?: Record<string, string>;
 }
 
 export interface CoverMeta {

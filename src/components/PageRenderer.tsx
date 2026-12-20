@@ -13,6 +13,11 @@ import type {
 import { BACKGROUND_SCENE_MAP } from '../data/backgroundsCatalog';
 import { FOREGROUND_OVERLAY_MAP } from '../data/foregroundsCatalog';
 import { BOOK_TYPES, getComicLayout } from '../data/bookTypes';
+import {
+  applyColorOverridesToSvgMarkup,
+  getSceneSvgMarkup,
+  hasActiveColorOverrides,
+} from '../services/svgColorUtils';
 import { StickerImage } from './StickerImage';
 
 const BAND_ORDER: Record<LayerBand, number> = {
@@ -27,6 +32,15 @@ export function sortCanvasItems(items: CanvasItem[]): CanvasItem[] {
     if (bd !== 0) return bd;
     return a.zIndex - b.zIndex;
   });
+}
+
+export function getItemDisplayName(item: CanvasItem): string {
+  if (item.kind === 'sticker') return item.name;
+  if (item.customLabel && item.customLabel.trim()) return item.customLabel.trim();
+  if (item.kind === 'dialogue') return `💬 ${item.text.slice(0, 14) || 'Bubble'}`;
+  if (item.kind === 'wordart') return `✨ ${item.text.slice(0, 14) || 'WordArt'}`;
+  if (item.kind === 'drawing') return '🖌 Sketch';
+  return `Shape: ${item.shapeType}`;
 }
 
 function renderBackgroundNode(bg: PageBackground | undefined, uid: string) {
@@ -57,7 +71,21 @@ function renderBackgroundNode(bg: PageBackground | undefined, uid: string) {
       />
     );
   }
-  const scene = bg.sceneId ? BACKGROUND_SCENE_MAP[bg.sceneId] : BACKGROUND_SCENE_MAP['warm-paper'];
+  const sceneId = bg.sceneId || 'warm-paper';
+  if (hasActiveColorOverrides(bg.colorOverrides)) {
+    const raw = getSceneSvgMarkup(sceneId, uid);
+    if (raw) {
+      const recolored = applyColorOverridesToSvgMarkup(raw, bg.colorOverrides);
+      return (
+        <div
+          className="scene-recolor-wrap"
+          style={{ width: '100%', height: '100%' }}
+          dangerouslySetInnerHTML={{ __html: recolored }}
+        />
+      );
+    }
+  }
+  const scene = BACKGROUND_SCENE_MAP[sceneId];
   if (scene) {
     return scene.render(uid);
   }
@@ -609,6 +637,7 @@ export function PageRenderer({
                 <StickerImage
                   src={item.src}
                   alt={item.name}
+                  colorOverrides={item.colorOverrides}
                   draggable={false}
                   style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
                 />

@@ -883,20 +883,42 @@ button {
 }
 
 /* ===================== CENTER ART CANVAS ===================== */
+.canvas-stage-wrapper {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .canvas-stage {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  padding: 14px 20px 18px;
-  overflow-y: auto;
+  padding: 12px 18px 54px;
+  overflow: auto;
   min-width: 0;
   min-height: 0;
-  gap: 12px;
+  gap: 10px;
+}
+
+.canvas-zoom-scroll {
+  width: 100%;
+  flex-shrink: 0;
+  display: flex;
+  justify-content: safe center;
+  align-items: flex-start;
+  overflow-x: auto;
+  padding: 26px 24px 44px;
+  margin: -16px 0 -8px;
 }
 
 .canvas-status-bar {
   width: 100%;
+  flex-shrink: 0;
   max-width: min(700px, max(380px, calc((100vh - 340px) * 1.333)));
   display: flex;
   align-items: center;
@@ -938,9 +960,12 @@ button {
 }
 
 .easel-frame {
+  --base-easel-w: min(700px, max(380px, calc((100vh - 340px) * 1.333)));
   position: relative;
   width: 100%;
-  max-width: min(700px, max(380px, calc((100vh - 340px) * 1.333)));
+  max-width: var(--base-easel-w);
+  flex-shrink: 0;
+  margin: 0 auto;
   padding: 10px;
   background: var(--easel-frame);
   border: 1px solid var(--easel-border);
@@ -949,11 +974,83 @@ button {
 }
 
 .easel-frame.comic-sizing {
-  max-width: min(500px, max(320px, calc((100vh - 340px) * 0.95)));
+  --base-easel-w: min(500px, max(320px, calc((100vh - 340px) * 0.95)));
 }
 
 .easel-frame.vn-sizing {
-  max-width: min(780px, max(440px, calc((100vh - 330px) * 1.777)));
+  --base-easel-w: min(780px, max(440px, calc((100vh - 330px) * 1.777)));
+}
+
+.easel-canvas-shell {
+  position: relative;
+  width: 100%;
+}
+
+.scene-recolor-wrap svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Floating Zoom Control Bar — bottom-right of main canvas pane */
+.canvas-zoom-bar {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+  z-index: 48;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+}
+
+.zoom-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.zoom-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--border);
+}
+
+.zoom-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.zoom-slider {
+  width: 82px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.zoom-readout {
+  min-width: 44px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.zoom-readout:hover {
+  border-color: var(--primary);
+  color: var(--primary);
 }
 
 .canvas-viewport {
@@ -1118,6 +1215,7 @@ button {
 /* NARRATION SECTION BELOW ART CANVAS */
 .narration-card {
   width: 100%;
+  flex-shrink: 0;
   max-width: min(700px, max(380px, calc((100vh - 340px) * 1.333)));
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1306,12 +1404,85 @@ button {
   background: var(--surface-subtle);
 }
 
+.layer-row-thumb {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
 .layer-row-badge {
   margin-left: auto;
   font-size: 10px;
   text-transform: uppercase;
   color: var(--text-faint);
   font-weight: 700;
+  flex-shrink: 0;
+}
+
+/* Isolated SVG Color Remap Palette */
+.color-remap-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.color-remap-chip {
+  position: relative;
+  aspect-ratio: 1;
+}
+
+.color-remap-swatch {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 7px;
+  border: 2px solid rgba(0, 0, 0, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.1s ease, border-color 0.12s ease;
+}
+
+.color-remap-swatch:hover {
+  transform: scale(1.08);
+  border-color: var(--primary);
+}
+
+.color-remap-chip.changed .color-remap-swatch {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-soft);
+}
+
+.color-remap-swatch input[type='color'] {
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  cursor: pointer;
+}
+
+.color-remap-reset-dot {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+.color-remap-reset-dot:hover {
+  background: var(--primary);
+  color: var(--primary-ink);
+  border-color: var(--primary);
 }
 
 /* Comic layout grid picker */
@@ -1319,6 +1490,10 @@ button {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
+}
+
+.layout-picker.layout-picker-4 {
+  grid-template-columns: repeat(2, 1fr);
 }
 
 .layout-tile {

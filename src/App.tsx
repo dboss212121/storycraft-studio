@@ -886,6 +886,27 @@ export default function App() {
                     ),
                   }))
                 }
+                onUpdateBackground={(bg, panelIndex) => {
+                  mutateActiveBook(
+                    (b) => ({
+                      ...b,
+                      pages: b.pages.map((p) => {
+                        if (p.id !== activePage.id) return p;
+                        if (panelIndex !== undefined) {
+                          return {
+                            ...p,
+                            panelBackgrounds: {
+                              ...(p.panelBackgrounds ?? {}),
+                              [panelIndex]: bg,
+                            },
+                          };
+                        }
+                        return { ...p, background: bg };
+                      }),
+                    }),
+                    false,
+                  );
+                }}
                 onClearForeground={() =>
                   mutateActiveBook((b) => ({
                     ...b,

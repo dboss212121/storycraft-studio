@@ -9,6 +9,7 @@ import {
 interface StickerImageProps {
   src: string;
   alt: string;
+  colorOverrides?: Record<string, string>;
   className?: string;
   style?: CSSProperties;
   draggable?: boolean;
@@ -18,6 +19,7 @@ interface StickerImageProps {
 export function StickerImage({
   src,
   alt,
+  colorOverrides,
   className,
   style,
   draggable = false,
@@ -38,10 +40,9 @@ export function StickerImage({
     };
   }, [src]);
 
-  const resolved = resolveStickerSrc(src);
+  const resolved = resolveStickerSrc(src, colorOverrides);
 
   if (!resolved) {
-    // Wait cleanly for the single bundle request rather than firing a separate SVG request
     return (
       <div
         className={className}

@@ -1,15 +1,21 @@
+import {
+  applyColorOverridesToSvgMarkup,
+  extractColorsFromSvgMarkup,
+  hasActiveColorOverrides,
+} from './svgColorUtils';
+
 /**
  * Single-request OpenMoji SVG bundle loader & cache.
  * Loads `/stickers/openmoji-bundle.json` once and resolves any OpenMoji
- * sticker path (`/stickers/openmoji/<HEX>.svg`) to an instant data URL.
- * This eliminates hundreds of concurrent HTTP requests and prevents proxy
- * throttling/403 errors.
+ * sticker path (`/stickers/openmoji/<HEX>.svg`) to an instant data URL,
+ * optionally applying isolated per-sticker vector color overrides.
  */
 
 type BundleMap = Record<string, string>;
 
 let bundleMap: BundleMap | null = null;
 const dataUrlCache = new Map<string, string>();
+const paletteCache = new Map<string, string[]>();
 let loadPromise: Promise<BundleMap> | null = null;
 const listeners = new Set<() => void>();
 
@@ -49,23 +55,68 @@ export function isStickerBundleReady(): boolean {
 
 const OPENMOJI_PATH_RE = /\/stickers\/openmoji\/([^/?#]+)\.svg/i;
 
-export function resolveStickerSrc(src: string): string | null {
+function getOpenMojiHex(src: string): string | null {
+  const match = src.match(OPENMOJI_PATH_RE);
+  return match ? match[1] : null;
+}
+
+function getRawMarkup(src: string): string | null {
+  if (!bundleMap) return null;
+  const hex = getOpenMojiHex(src);
+  if (!hex) return null;
+  return bundleMap[hex] ?? bundleMap[hex.toUpperCase()] ?? null;
+}
+
+/**
+ * Extract unique editable colors from an OpenMoji sticker SVG.
+ */
+export function getStickerColors(src: string): string[] {
+  const hex = getOpenMojiHex(src);
+  if (!hex) return [];
+  const cached = paletteCache.get(hex);
+  if (cached) return cached;
+  const raw = getRawMarkup(src);
+  if (!raw) return [];
+  const colors = extractColorsFromSvgMarkup(raw, 20);
+  paletteCache.set(hex, colors);
+  return colors;
+}
+
+export function resolveStickerSrc(
+  src: string,
+  colorOverrides?: Record<string, string>,
+): string | null {
   if (!src) return null;
   if (src.startsWith('data:')) return src;
 
-  const match = src.match(OPENMOJI_PATH_RE);
-  if (!match) return src;
+  const hex = getOpenMojiHex(src);
+  if (!hex) return src;
 
   if (!bundleMap) return null;
 
-  const hex = match[1];
-  const cached = dataUrlCache.get(hex);
+  const hasOverrides = hasActiveColorOverrides(colorOverrides);
+  const cacheKey = hasOverrides
+    ? `${hex}::${Object.keys(colorOverrides!)
+        .sort()
+        .map((k) => `${k}=${colorOverrides![k]}`)
+        .join('|')}`
+    : hex;
+
+  const cached = dataUrlCache.get(cacheKey);
   if (cached) return cached;
 
   const svgMarkup = bundleMap[hex] ?? bundleMap[hex.toUpperCase()];
   if (!svgMarkup) return `${import.meta.env.BASE_URL}stickers/openmoji/${hex}.svg`;
 
-  const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
-  dataUrlCache.set(hex, dataUrl);
+  const finalMarkup = hasOverrides
+    ? applyColorOverridesToSvgMarkup(svgMarkup, colorOverrides)
+    : svgMarkup;
+
+  const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(finalMarkup)}`;
+  // Keep cache bounded when user drags color pickers continuously
+  if (dataUrlCache.size > 2400) {
+    dataUrlCache.clear();
+  }
+  dataUrlCache.set(cacheKey, dataUrl);
   return dataUrl;
 }

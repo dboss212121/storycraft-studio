@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowDownToLine,
@@ -17,7 +18,7 @@ import {
   TAIL_DIRECTIONS,
   WORDART_PRESETS,
 } from '../data/constants';
-import { COMIC_PANEL_LAYOUTS } from '../data/bookTypes';
+import { COMIC_PANEL_LAYOUTS, getComicLayout } from '../data/bookTypes';
 import {
   MAX_ITEMS_PER_PAGE,
   type BookType,
@@ -25,13 +26,25 @@ import {
   type CanvasItem,
   type ComicPanelLayout,
   type LayerBand,
+  type PageBackground,
   type ShapeType,
   type StoryPage,
   type StrokeStyle,
   type TailDirection,
   type WordArtPreset,
 } from '../types/storybook';
-import { sortCanvasItems } from './PageRenderer';
+import {
+  getStickerColors,
+  isStickerBundleReady,
+  subscribeStickerBundle,
+} from '../services/stickerCache';
+import {
+  getSceneColors,
+  hasActiveColorOverrides,
+  normalizeToHex6,
+} from '../services/svgColorUtils';
+import { getItemDisplayName, sortCanvasItems } from './PageRenderer';
+import { StickerImage } from './StickerImage';
 
 interface InspectorPanelProps {
   page: StoryPage;
@@ -43,7 +56,85 @@ interface InspectorPanelProps {
   onDuplicateItem: (id: string) => void;
   onDeleteItem: (id: string) => void;
   onSetComicLayout: (layout: ComicPanelLayout) => void;
+  onUpdateBackground: (bg: PageBackground, panelIndex?: number) => void;
   onClearForeground: () => void;
+}
+
+interface ColorRemapGridProps {
+  colors: string[];
+  overrides?: Record<string, string>;
+  onChangeColor: (originalHex: string, newHex: string) => void;
+  onResetColor: (originalHex: string) => void;
+  onResetAll: () => void;
+  idPrefix: string;
+}
+
+function ColorRemapGrid({
+  colors,
+  overrides,
+  onChangeColor,
+  onResetColor,
+  onResetAll,
+  idPrefix,
+}: ColorRemapGridProps) {
+  const hasAny = hasActiveColorOverrides(overrides);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div className="color-remap-grid">
+        {colors.map((origHex, idx) => {
+          const overrideVal = overrides?.[origHex];
+          const currentHex = normalizeToHex6(overrideVal) ?? origHex;
+          const isChanged = currentHex !== origHex;
+          return (
+            <div
+              key={origHex}
+              className={`color-remap-chip ${isChanged ? 'changed' : ''}`}
+              title={
+                isChanged
+                  ? `${origHex} → ${currentHex} (click swatch to change)`
+                  : `Color ${origHex} (click to edit)`
+              }
+            >
+              <label
+                className="color-remap-swatch"
+                style={{ backgroundColor: currentHex }}
+                htmlFor={`${idPrefix}-${idx}`}
+              >
+                <input
+                  id={`${idPrefix}-${idx}`}
+                  type="color"
+                  value={currentHex}
+                  onChange={(e) => onChangeColor(origHex, e.target.value.toUpperCase())}
+                />
+              </label>
+              {isChanged && (
+                <button
+                  type="button"
+                  className="color-remap-reset-dot"
+                  title={`Reset ${origHex}`}
+                  aria-label={`Reset color ${origHex}`}
+                  onClick={() => onResetColor(origHex)}
+                >
+                  <RotateCcw size={9} />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {hasAny && (
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={onResetAll}
+        >
+          <RotateCcw size={12} />
+          Reset All Colors
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function InspectorPanel({
@@ -56,26 +147,96 @@ export function InspectorPanel({
   onDuplicateItem,
   onDeleteItem,
   onSetComicLayout,
+  onUpdateBackground,
   onClearForeground,
 }: InspectorPanelProps) {
+  const [, setBundleTick] = useState(0);
+  const [sceneColorPanel, setSceneColorPanel] = useState<number>(0);
+
+  useEffect(() => {
+    if (isStickerBundleReady()) return;
+    return subscribeStickerBundle(() => setBundleTick((t) => t + 1));
+  }, []);
+
   const isPageFull = page.items.length >= MAX_ITEMS_PER_PAGE;
   const sortedItems = sortCanvasItems(page.items).reverse();
+
+  const isComicMulti =
+    bookType === 'comic-book' &&
+    page.role === 'story' &&
+    page.panelLayout &&
+    page.panelLayout !== 'single';
+  const comicLayout = isComicMulti ? getComicLayout(page.panelLayout) : null;
+  const effectivePanelIdx =
+    comicLayout && sceneColorPanel < comicLayout.panels.length ? sceneColorPanel : 0;
+  const activeBg = comicLayout
+    ? (page.panelBackgrounds?.[effectivePanelIdx] ?? page.background)
+    : page.background;
+
+  const stickerColors =
+    selectedItem?.kind === 'sticker' && !selectedItem.isCustomUpload
+      ? getStickerColors(selectedItem.src)
+      : [];
+
+  const sceneColors =
+    activeBg.type === 'scene' && activeBg.sceneId
+      ? getSceneColors(activeBg.sceneId)
+      : [];
+
+  const updateStickerColor = (origHex: string, nextHex: string) => {
+    if (!selectedItem || selectedItem.kind !== 'sticker') return;
+    const prev = selectedItem.colorOverrides ?? {};
+    const next = { ...prev };
+    if (normalizeToHex6(nextHex) === origHex) {
+      delete next[origHex];
+    } else {
+      next[origHex] = nextHex.toUpperCase();
+    }
+    onUpdateItem(selectedItem.id, { colorOverrides: next }, false);
+  };
+
+  const resetStickerColor = (origHex: string) => {
+    if (!selectedItem || selectedItem.kind !== 'sticker') return;
+    const next = { ...(selectedItem.colorOverrides ?? {}) };
+    delete next[origHex];
+    onUpdateItem(selectedItem.id, { colorOverrides: next }, true);
+  };
+
+  const updateSceneColor = (origHex: string, nextHex: string) => {
+    const prev = activeBg.colorOverrides ?? {};
+    const next = { ...prev };
+    if (normalizeToHex6(nextHex) === origHex) {
+      delete next[origHex];
+    } else {
+      next[origHex] = nextHex.toUpperCase();
+    }
+    onUpdateBackground(
+      { ...activeBg, colorOverrides: next },
+      comicLayout ? effectivePanelIdx : undefined,
+    );
+  };
+
+  const resetSceneColor = (origHex: string) => {
+    const next = { ...(activeBg.colorOverrides ?? {}) };
+    delete next[origHex];
+    onUpdateBackground(
+      { ...activeBg, colorOverrides: next },
+      comicLayout ? effectivePanelIdx : undefined,
+    );
+  };
 
   return (
     <aside className="inspector-panel" aria-label="Item and page inspector">
       <div className="inspector-header">
-        <h2>
-          {selectedItem
-            ? selectedItem.kind === 'sticker'
-              ? `Sticker · ${selectedItem.name}`
-              : selectedItem.kind === 'shape'
-                ? 'Shape / Arrow'
-                : selectedItem.kind === 'dialogue'
-                  ? 'Dialogue Bubble'
-                  : selectedItem.kind === 'wordart'
-                    ? 'WordArt'
-                    : 'Freehand Drawing'
-            : 'Page Inspector'}
+        <h2
+          style={{
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            minWidth: 0,
+          }}
+        >
+          {selectedItem ? getItemDisplayName(selectedItem) : 'Page Inspector'}
         </h2>
         {selectedItem && (
           <button
@@ -92,6 +253,68 @@ export function InspectorPanel({
         {/* ================= SELECTED ITEM CONTROLS ================= */}
         {selectedItem ? (
           <>
+            {/* Rename Item (makes distinguishing duplicates in right pane easy) */}
+            <div className="inspector-section">
+              <div className="inspector-section-title">Name / Label</div>
+              <div className="field">
+                <input
+                  id="inspector-item-name"
+                  type="text"
+                  value={
+                    selectedItem.kind === 'sticker'
+                      ? selectedItem.name
+                      : selectedItem.customLabel ?? ''
+                  }
+                  placeholder={
+                    selectedItem.kind === 'sticker'
+                      ? 'Sticker name (e.g. Barnaby Bear)'
+                      : 'Optional label in list...'
+                  }
+                  onChange={(e) => {
+                    if (selectedItem.kind === 'sticker') {
+                      onUpdateItem(selectedItem.id, { name: e.target.value }, false);
+                    } else {
+                      onUpdateItem(selectedItem.id, { customLabel: e.target.value }, false);
+                    }
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Sticker Isolated Color Editor */}
+            {selectedItem.kind === 'sticker' && (
+              <div className="inspector-section">
+                <div className="inspector-section-title">
+                  Sticker Colors ({stickerColors.length})
+                </div>
+                {selectedItem.isCustomUpload ? (
+                  <p style={{ margin: 0, fontSize: 12, color: 'var(--text-faint)', lineHeight: 1.4 }}>
+                    Color editing is available for built-in vector stickers.
+                  </p>
+                ) : stickerColors.length === 0 ? (
+                  <p style={{ margin: 0, fontSize: 12, color: 'var(--text-faint)' }}>
+                    Loading sticker palette…
+                  </p>
+                ) : (
+                  <>
+                    <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                      Click any swatch to recolor that layer while staying cleanly inside the lines.
+                    </p>
+                    <ColorRemapGrid
+                      colors={stickerColors}
+                      overrides={selectedItem.colorOverrides}
+                      onChangeColor={updateStickerColor}
+                      onResetColor={resetStickerColor}
+                      onResetAll={() =>
+                        onUpdateItem(selectedItem.id, { colorOverrides: {} }, true)
+                      }
+                      idPrefix="stk-clr"
+                    />
+                  </>
+                )}
+              </div>
+            )}
+
             {/* Layer Band & Z-Order */}
             <div className="inspector-section">
               <div className="inspector-section-title">Layer Depth</div>
@@ -651,17 +874,18 @@ export function InspectorPanel({
             {bookType === 'comic-book' && page.role === 'story' && (
               <div className="inspector-section">
                 <div className="inspector-section-title">Comic Panel Layout</div>
-                <div className="layout-picker">
+                <div className="layout-picker layout-picker-4">
                   {COMIC_PANEL_LAYOUTS.map((layout) => {
                     const active = (page.panelLayout ?? 'single') === layout.id;
                     return (
                       <button
                         key={layout.id}
                         type="button"
+                        id={`comic-layout-${layout.id}`}
                         className={`layout-tile ${active ? 'active' : ''}`}
                         onClick={() => onSetComicLayout(layout.id)}
                       >
-                        <svg viewBox="0 0 100 100" style={{ width: 38, height: 38 }}>
+                        <svg viewBox="0 0 100 100" style={{ width: 34, height: 34 }}>
                           {layout.panels.map((p) => (
                             <rect
                               key={p.index}
@@ -684,6 +908,45 @@ export function InspectorPanel({
               </div>
             )}
 
+            {/* Background Scene Isolated Color Editor */}
+            {activeBg.type === 'scene' && sceneColors.length > 0 && (
+              <div className="inspector-section">
+                <div className="inspector-section-title">
+                  Background Scene Colors ({sceneColors.length})
+                </div>
+                {comicLayout && (
+                  <div className="chip-row" style={{ marginBottom: 4 }}>
+                    {comicLayout.panels.map((p) => (
+                      <button
+                        key={p.index}
+                        type="button"
+                        className={`chip ${effectivePanelIdx === p.index ? 'active' : ''}`}
+                        onClick={() => setSceneColorPanel(p.index)}
+                      >
+                        Panel {p.index + 1}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                  Recolor sky, hills, trees, buildings, and details right inside the scene lines.
+                </p>
+                <ColorRemapGrid
+                  colors={sceneColors}
+                  overrides={activeBg.colorOverrides}
+                  onChangeColor={updateSceneColor}
+                  onResetColor={resetSceneColor}
+                  onResetAll={() =>
+                    onUpdateBackground(
+                      { ...activeBg, colorOverrides: {} },
+                      comicLayout ? effectivePanelIdx : undefined,
+                    )
+                  }
+                  idPrefix="bg-clr"
+                />
+              </div>
+            )}
+
             <div className="inspector-section">
               <div className="inspector-section-title">
                 Page Items ({page.items.length} / {MAX_ITEMS_PER_PAGE})
@@ -702,16 +965,23 @@ export function InspectorPanel({
                       className="layer-row"
                       onClick={() => onSelectItem(item.id)}
                     >
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {item.kind === 'sticker'
-                          ? item.name
-                          : item.kind === 'dialogue'
-                            ? `💬 ${item.text.slice(0, 14) || 'Bubble'}`
-                            : item.kind === 'wordart'
-                              ? `✨ ${item.text.slice(0, 14) || 'WordArt'}`
-                              : item.kind === 'drawing'
-                                ? '🖌 Sketch'
-                                : `Shape: ${item.shapeType}`}
+                      {item.kind === 'sticker' && (
+                        <StickerImage
+                          src={item.src}
+                          alt=""
+                          colorOverrides={item.colorOverrides}
+                          className="layer-row-thumb"
+                        />
+                      )}
+                      <span
+                        style={{
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          minWidth: 0,
+                        }}
+                      >
+                        {getItemDisplayName(item)}
                       </span>
                       <span className="layer-row-badge">{item.layerBand}</span>
                     </button>
