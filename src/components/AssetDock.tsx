@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Brush,
   Image as ImageIcon,
@@ -54,6 +54,9 @@ interface AssetDockProps {
   drawSettings: DrawSettings;
   hideRail?: boolean;
   isMobile?: boolean;
+  activeComicPanel?: number;
+  onActiveComicPanelChange?: (panelIndex: number) => void;
+  sceneFocusTick?: number;
   onDrawSettingsChange: (next: DrawSettings) => void;
   onAddSticker: (sticker: {
     id: string;
@@ -88,6 +91,9 @@ export function AssetDock({
   drawSettings,
   hideRail = false,
   isMobile = false,
+  activeComicPanel,
+  onActiveComicPanelChange,
+  sceneFocusTick = 0,
   onDrawSettingsChange,
   onAddSticker,
   onAddShape,
@@ -109,7 +115,17 @@ export function AssetDock({
   const [sceneMode, setSceneMode] = useState<'bg' | 'fg'>('bg');
   const [sceneQuery, setSceneQuery] = useState('');
   const [sceneCat, setSceneCat] = useState<string>('all');
-  const [targetPanel, setTargetPanel] = useState<number>(0);
+  const [internalTargetPanel, setInternalTargetPanel] = useState<number>(0);
+  const targetPanel = activeComicPanel ?? internalTargetPanel;
+  const setTargetPanel = (idx: number) => {
+    setInternalTargetPanel(idx);
+    onActiveComicPanelChange?.(idx);
+  };
+  useEffect(() => {
+    if (sceneFocusTick > 0) {
+      setSceneMode('bg');
+    }
+  }, [sceneFocusTick]);
   const [gradFrom, setGradFrom] = useState('#7DD3FC');
   const [gradTo, setGradTo] = useState('#FEF08A');
   const [gradAngle, setGradAngle] = useState(180);

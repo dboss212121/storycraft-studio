@@ -1,5 +1,5 @@
 import type { StoryBook } from '../types/storybook';
-import { PageRenderer } from './PageRenderer';
+import { PageRenderer, getStoryPageNumber } from './PageRenderer';
 
 interface PrintBookViewProps {
   book: StoryBook;
@@ -17,7 +17,7 @@ export function PrintBookView({ book }: PrintBookViewProps) {
               <div className="print-narration">
                 <p style={{ margin: 0 }}>{page.narration}</p>
                 <div style={{ textAlign: 'right', fontSize: 11, color: '#8a7967', marginTop: 6 }}>
-                  Page {index}
+                  Page {getStoryPageNumber(book.pages, index)}
                 </div>
               </div>
             )}

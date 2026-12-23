@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Copy, Plus, Trash2 } from 'lucide-react';
 import { MAX_PAGES, type BookType, type StoryPage } from '../types/storybook';
-import { PageRenderer } from './PageRenderer';
+import { PageRenderer, getPageDisplayLabel } from './PageRenderer';
 
 interface PageFilmstripProps {
   pages: StoryPage[];
@@ -8,6 +8,7 @@ interface PageFilmstripProps {
   activePageId: string;
   onSelectPage: (pageId: string) => void;
   onAddPage: () => void;
+  onAddCover?: (role: 'front-cover' | 'back-cover') => void;
   onDuplicatePage: () => void;
   onDeletePage: () => void;
   onMovePage: (dir: -1 | 1) => void;
@@ -19,6 +20,7 @@ export function PageFilmstrip({
   activePageId,
   onSelectPage,
   onAddPage,
+  onAddCover,
   onDuplicatePage,
   onDeletePage,
   onMovePage,
@@ -26,22 +28,22 @@ export function PageFilmstrip({
   const activeIdx = pages.findIndex((p) => p.id === activePageId);
   const activePage = pages[activeIdx];
   const isCover = activePage?.role !== 'story';
+  const hasFrontCover = pages[0]?.role === 'front-cover';
+  const hasBackCover = pages[pages.length - 1]?.role === 'back-cover';
+  const minStoryIdx = hasFrontCover ? 1 : 0;
+  const maxStoryIdx = hasBackCover ? pages.length - 2 : pages.length - 1;
   const canAdd = pages.length < MAX_PAGES;
-  const canMoveLeft = !isCover && activeIdx > 1;
-  const canMoveRight = !isCover && activeIdx < pages.length - 2;
-  const canDelete = !isCover && pages.length > 3;
+  const canMoveLeft = !isCover && activeIdx > minStoryIdx;
+  const canMoveRight = !isCover && activeIdx < maxStoryIdx;
+  const canDelete = pages.length > 1;
+  const activeLabel = getPageDisplayLabel(pages, activeIdx);
 
   return (
     <footer className="filmstrip" aria-label="Book pages filmstrip">
       <div className="filmstrip-pages">
         {pages.map((page, idx) => {
           const isActive = page.id === activePageId;
-          const label =
-            page.role === 'front-cover'
-              ? 'Cover'
-              : page.role === 'back-cover'
-                ? 'Back'
-                : `Page ${idx}`;
+          const label = getPageDisplayLabel(pages, idx, { short: true });
           return (
             <button
               key={page.id}
@@ -69,6 +71,32 @@ export function PageFilmstrip({
           <Plus size={18} />
           <span>{canAdd ? 'Add Page' : '20/20 Max'}</span>
         </button>
+
+        {onAddCover && canAdd && !hasFrontCover && (
+          <button
+            type="button"
+            id="btn-add-front-cover"
+            className="add-page-btn add-cover-btn"
+            onClick={() => onAddCover('front-cover')}
+            title="Restore front cover"
+          >
+            <Plus size={15} />
+            <span>+ Cover</span>
+          </button>
+        )}
+
+        {onAddCover && canAdd && !hasBackCover && (
+          <button
+            type="button"
+            id="btn-add-back-cover"
+            className="add-page-btn add-cover-btn"
+            onClick={() => onAddCover('back-cover')}
+            title="Restore back cover"
+          >
+            <Plus size={15} />
+            <span>+ Back</span>
+          </button>
+        )}
       </div>
 
       <div className="filmstrip-controls">
@@ -108,11 +136,12 @@ export function PageFilmstrip({
           </button>
           <button
             type="button"
+            id="btn-delete-page"
             className="btn btn-sm btn-icon btn-danger"
             onClick={onDeletePage}
             disabled={!canDelete}
-            title="Delete story page"
-            aria-label="Delete story page"
+            title={canDelete ? `Delete ${activeLabel}` : 'Cannot delete the only page'}
+            aria-label={`Delete ${activeLabel}`}
           >
             <Trash2 size={13} />
           </button>

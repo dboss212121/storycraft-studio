@@ -56,6 +56,7 @@ import {
 import { BookReader } from './components/BookReader';
 import { PrintBookView } from './components/PrintBookView';
 import { MobileNarrationPanel } from './components/MobileNarrationPanel';
+import { getPageDisplayLabel, type CoverEditField } from './components/PageRenderer';
 import { useDeviceLayout } from './hooks/useDeviceLayout';
 
 type AppMode = 'bookshelf' | 'editor' | 'reader';
@@ -145,6 +146,10 @@ export default function App() {
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
   const [activePageId, setActivePageId] = useState<string | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [backgroundSelected, setBackgroundSelected] = useState(false);
+  const [bgEditPulse, setBgEditPulse] = useState(0);
+  const [sceneFocusTick, setSceneFocusTick] = useState(0);
+  const [activeComicPanel, setActiveComicPanel] = useState(0);
   const { isMobile, isTouch } = useDeviceLayout();
   const [dockTab, setDockTab] = useState<DockTab>('stickers');
   const [mobileTab, setMobileTab] = useState<MobileTab>('stickers');
@@ -244,6 +249,80 @@ export default function App() {
     }
   }, []);
 
+  const handleSelectItem = useCallback((id: string | null) => {
+    setSelectedItemId(id);
+    setBackgroundSelected(false);
+  }, []);
+
+  const handleSelectBackground = useCallback((panelIndex?: number) => {
+    setSelectedItemId(null);
+    setBackgroundSelected(true);
+    if (panelIndex !== undefined) {
+      setActiveComicPanel(panelIndex);
+    }
+  }, []);
+
+  const handleEditBackground = useCallback(
+    (panelIndex?: number) => {
+      handleSelectBackground(panelIndex);
+      setBgEditPulse((n) => n + 1);
+      if (isMobile) {
+        setMobileTab('edit');
+      } else {
+        setDockTab('scenes');
+        setSceneFocusTick((n) => n + 1);
+      }
+    },
+    [handleSelectBackground, isMobile],
+  );
+
+  const handleEditCoverField = useCallback(
+    (field: CoverEditField) => {
+      setSelectedItemId(null);
+      setBackgroundSelected(false);
+      const desktopMap: Record<CoverEditField, string> = {
+        'cover-title': 'cover-title-field',
+        'cover-subtitle': 'cover-subtitle-field',
+        'cover-author': 'cover-author-field',
+        'back-blurb': 'back-blurb-field',
+        'back-credit': 'back-credit-field',
+        'back-end': 'back-end-toggle',
+      };
+      const mobileMap: Record<CoverEditField, string> = {
+        'cover-title': 'm-cover-title',
+        'cover-subtitle': 'm-cover-subtitle',
+        'cover-author': 'm-cover-author',
+        'back-blurb': 'm-back-blurb',
+        'back-credit': 'm-back-credit',
+        'back-end': 'm-back-end-toggle',
+      };
+      if (isMobile) {
+        setMobileTab('words');
+      }
+      const targetId = isMobile ? mobileMap[field] : desktopMap[field];
+      const delay = isMobile ? 60 : 10;
+      window.setTimeout(() => {
+        const el = document.getElementById(targetId) as
+          | HTMLInputElement
+          | HTMLTextAreaElement
+          | null;
+        if (!el) return;
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.focus();
+        if (el instanceof HTMLInputElement && el.type === 'text') {
+          el.select();
+        } else if (el instanceof HTMLTextAreaElement) {
+          el.select();
+        }
+        el.classList.remove('field-focus-flash');
+        void el.offsetWidth;
+        el.classList.add('field-focus-flash');
+        window.setTimeout(() => el.classList.remove('field-focus-flash'), 1000);
+      }, delay);
+    },
+    [isMobile],
+  );
+
   const handleUndo = useCallback(() => {
     if (!activeBook || historyPast.length === 0) return;
     const prevBook = historyPast[historyPast.length - 1];
@@ -252,7 +331,11 @@ export default function App() {
     setBooks((all) => all.map((b) => (b.id === activeBook.id ? prevBook : b)));
     scheduleSave(prevBook);
     setSelectedItemId(null);
-  }, [activeBook, historyPast, scheduleSave]);
+    setBackgroundSelected(false);
+    if (!prevBook.pages.some((p) => p.id === activePageId)) {
+      setActivePageId(prevBook.pages[0]?.id ?? null);
+    }
+  }, [activeBook, activePageId, historyPast, scheduleSave]);
 
   const handleRedo = useCallback(() => {
     if (!activeBook || historyFuture.length === 0) return;
@@ -262,7 +345,11 @@ export default function App() {
     setBooks((all) => all.map((b) => (b.id === activeBook.id ? nextBook : b)));
     scheduleSave(nextBook);
     setSelectedItemId(null);
-  }, [activeBook, historyFuture, scheduleSave]);
+    setBackgroundSelected(false);
+    if (!nextBook.pages.some((p) => p.id === activePageId)) {
+      setActivePageId(nextBook.pages[0]?.id ?? null);
+    }
+  }, [activeBook, activePageId, historyFuture, scheduleSave]);
 
   const handleThemeChange = (next: StudioTheme) => {
     setTheme(next);
@@ -275,6 +362,8 @@ export default function App() {
     setActiveBookId(bookId);
     setActivePageId(found.pages[0]?.id ?? null);
     setSelectedItemId(null);
+    setBackgroundSelected(false);
+    setActiveComicPanel(0);
     setHistoryPast([]);
     setHistoryFuture([]);
     setDrawSettings((d) => ({ ...d, active: false }));
@@ -364,6 +453,7 @@ export default function App() {
       ),
     }));
     setSelectedItemId(newItem.id);
+    setBackgroundSelected(false);
     setDrawSettings((d) => ({ ...d, active: false }));
   };
 
@@ -649,14 +739,67 @@ export default function App() {
       narration: '',
     };
     mutateActiveBook((book) => {
-      const insertAt = Math.max(1, book.pages.length - 1);
+      const hasBackCover = book.pages[book.pages.length - 1]?.role === 'back-cover';
+      const insertAt = hasBackCover ? Math.max(0, book.pages.length - 1) : book.pages.length;
       const nextPages = [...book.pages];
       nextPages.splice(insertAt, 0, newPage);
       return { ...book, pages: nextPages };
     });
     setActivePageId(newPage.id);
     setSelectedItemId(null);
+    setBackgroundSelected(false);
+    setActiveComicPanel(0);
     showToast('Added new story page');
+  };
+
+  const handleAddCover = (role: 'front-cover' | 'back-cover') => {
+    if (!activeBook || activeBook.pages.length >= MAX_PAGES) return;
+    if (activeBook.pages.some((p) => p.role === role)) return;
+    const cfg = BOOK_TYPES[activeBook.bookType];
+    const newCover: StoryPage =
+      role === 'front-cover'
+        ? {
+            id: makeId('cover'),
+            role: 'front-cover',
+            background: { type: 'scene', sceneId: cfg.defaultBgId },
+            foregroundId: activeBook.bookType === 'comic-book' ? 'comic-border' : 'storybook-frame',
+            foregroundOpacity: 0.95,
+            items: [],
+            narration: '',
+            coverMeta: {
+              title: activeBook.title,
+              subtitle: 'An original story',
+              author: activeBook.author,
+              textColor: activeBook.bookType === 'visual-novel' ? '#FFFDF8' : '#2A211B',
+              position: 'top',
+              showBadge: true,
+            },
+          }
+        : {
+            id: makeId('back'),
+            role: 'back-cover',
+            background: { type: 'scene', sceneId: 'warm-paper' },
+            foregroundId: activeBook.bookType === 'comic-book' ? 'comic-border' : 'storybook-frame',
+            foregroundOpacity: 0.95,
+            items: [],
+            narration: '',
+            backCoverMeta: {
+              blurb: 'Thanks for reading this story!',
+              authorCredit: `By ${activeBook.author}`,
+              showTheEndStamp: true,
+              showBarcode: true,
+              textColor: '#2A211B',
+            },
+          };
+    mutateActiveBook((book) => ({
+      ...book,
+      pages: role === 'front-cover' ? [newCover, ...book.pages] : [...book.pages, newCover],
+    }));
+    setActivePageId(newCover.id);
+    setSelectedItemId(null);
+    setBackgroundSelected(false);
+    setActiveComicPanel(0);
+    showToast(role === 'front-cover' ? 'Added Front Cover' : 'Added Back Cover');
   };
 
   const handleDuplicatePage = () => {
@@ -675,27 +818,38 @@ export default function App() {
     });
     setActivePageId(copy.id);
     setSelectedItemId(null);
+    setBackgroundSelected(false);
+    setActiveComicPanel(0);
   };
 
   const handleDeletePage = () => {
-    if (!activeBook || !activePage || activePage.role !== 'story' || activeBook.pages.length <= 3) {
+    if (!activeBook || !activePage || activeBook.pages.length <= 1) {
       return;
     }
     const idx = activeBook.pages.findIndex((p) => p.id === activePage.id);
-    const fallback = activeBook.pages[Math.max(1, idx - 1)];
+    const deletedLabel = getPageDisplayLabel(activeBook.pages, idx);
+    const remaining = activeBook.pages.filter((p) => p.id !== activePage.id);
+    const fallback = remaining[Math.min(idx, remaining.length - 1)] ?? remaining[0];
     mutateActiveBook((book) => ({
       ...book,
       pages: book.pages.filter((p) => p.id !== activePage.id),
     }));
     setActivePageId(fallback.id);
     setSelectedItemId(null);
+    setBackgroundSelected(false);
+    setActiveComicPanel(0);
+    showToast(`Deleted "${deletedLabel}" (Undo anytime)`);
   };
 
   const handleMovePage = (dir: -1 | 1) => {
     if (!activeBook || !activePage || activePage.role !== 'story') return;
     const idx = activeBook.pages.findIndex((p) => p.id === activePage.id);
+    const hasFrontCover = activeBook.pages[0]?.role === 'front-cover';
+    const hasBackCover = activeBook.pages[activeBook.pages.length - 1]?.role === 'back-cover';
+    const minIdx = hasFrontCover ? 1 : 0;
+    const maxIdx = hasBackCover ? activeBook.pages.length - 2 : activeBook.pages.length - 1;
     const targetIdx = idx + dir;
-    if (targetIdx < 1 || targetIdx > activeBook.pages.length - 2) return;
+    if (targetIdx < minIdx || targetIdx > maxIdx) return;
     mutateActiveBook((book) => {
       const next = [...book.pages];
       const [moved] = next.splice(idx, 1);
@@ -754,6 +908,7 @@ export default function App() {
           setDrawSettings((d) => ({ ...d, active: false }));
         } else {
           setSelectedItemId(null);
+          setBackgroundSelected(false);
         }
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedItemId && !isInput) {
         e.preventDefault();
@@ -842,16 +997,26 @@ export default function App() {
                 <div className="mobile-canvas-region">
                   <StoryCanvas
                     page={activePage}
-                    pageIndex={activePageIndex}
-                    totalPages={activeBook.pages.length}
+                    pageLabel={getPageDisplayLabel(activeBook.pages, activePageIndex, {
+                      includeTotal: true,
+                    })}
                     bookType={activeBook.bookType}
                     selectedItemId={selectedItemId}
+                    backgroundSelected={backgroundSelected}
                     drawSettings={drawSettings}
                     isMobile={true}
                     isTouch={isTouch}
                     hideNarration={true}
                     onOpenMobileInspector={() => setMobileTab('edit')}
-                    onSelectItem={setSelectedItemId}
+                    onOpenMobileScenes={() => {
+                      setDockTab('scenes');
+                      setSceneFocusTick((n) => n + 1);
+                      setMobileTab('scenes');
+                    }}
+                    onSelectItem={handleSelectItem}
+                    onSelectBackground={handleSelectBackground}
+                    onEditBackground={handleEditBackground}
+                    onEditCoverField={handleEditCoverField}
                     onUpdateItem={handleUpdateItem}
                     onCommitHistory={commitPendingHistory}
                     onDeleteItem={handleDeleteItem}
@@ -895,6 +1060,9 @@ export default function App() {
                       drawSettings={drawSettings}
                       hideRail={true}
                       isMobile={true}
+                      activeComicPanel={activeComicPanel}
+                      onActiveComicPanelChange={setActiveComicPanel}
+                      sceneFocusTick={sceneFocusTick}
                       onDrawSettingsChange={setDrawSettings}
                       onAddSticker={(s) => handleAddSticker(s)}
                       onAddShape={handleAddShape}
@@ -929,6 +1097,7 @@ export default function App() {
                     <MobileNarrationPanel
                       page={activePage}
                       bookType={activeBook.bookType}
+                      onCommitHistory={commitPendingHistory}
                       onUpdatePageMeta={(patch) =>
                         mutateActiveBook(
                           (b) => ({
@@ -949,7 +1118,17 @@ export default function App() {
                         page={activePage}
                         bookType={activeBook.bookType}
                         selectedItem={selectedItem}
-                        onSelectItem={setSelectedItemId}
+                        backgroundSelected={backgroundSelected}
+                        bgEditPulse={bgEditPulse}
+                        activeComicPanel={activeComicPanel}
+                        onActiveComicPanelChange={setActiveComicPanel}
+                        onOpenScenesTab={() => {
+                          setDockTab('scenes');
+                          setSceneFocusTick((n) => n + 1);
+                          setMobileTab('scenes');
+                        }}
+                        onCommitHistory={commitPendingHistory}
+                        onSelectItem={handleSelectItem}
                         onUpdateItem={handleUpdateItem}
                         onReorderItem={handleReorderItem}
                         onDuplicateItem={handleDuplicateItem}
@@ -1004,8 +1183,11 @@ export default function App() {
                         onSelectPage={(id) => {
                           setActivePageId(id);
                           setSelectedItemId(null);
+                          setBackgroundSelected(false);
+                          setActiveComicPanel(0);
                         }}
                         onAddPage={handleAddPage}
+                        onAddCover={handleAddCover}
                         onDuplicatePage={handleDuplicatePage}
                         onDeletePage={handleDeletePage}
                         onMovePage={handleMovePage}
@@ -1047,7 +1229,7 @@ export default function App() {
                     { id: 'text' as const, label: 'Bubbles', icon: MessageSquare },
                     { id: 'draw' as const, label: 'Draw', icon: Brush },
                     { id: 'words' as const, label: 'Words', icon: FileText },
-                    { id: 'edit' as const, label: 'Edit', icon: SlidersHorizontal, badge: Boolean(selectedItem) },
+                    { id: 'edit' as const, label: 'Edit', icon: SlidersHorizontal, badge: Boolean(selectedItem || backgroundSelected) },
                     { id: 'pages' as const, label: 'Pages', icon: Layers },
                     { id: 'uploads' as const, label: 'Uploads', icon: Upload },
                   ].map((item) => {
@@ -1096,6 +1278,9 @@ export default function App() {
                     recentStickerIds={recentStickerIds}
                     customAssets={customAssets}
                     drawSettings={drawSettings}
+                    activeComicPanel={activeComicPanel}
+                    onActiveComicPanelChange={setActiveComicPanel}
+                    sceneFocusTick={sceneFocusTick}
                     onDrawSettingsChange={setDrawSettings}
                     onAddSticker={(s) => handleAddSticker(s)}
                     onAddShape={handleAddShape}
@@ -1127,14 +1312,19 @@ export default function App() {
 
                   <StoryCanvas
                     page={activePage}
-                    pageIndex={activePageIndex}
-                    totalPages={activeBook.pages.length}
+                    pageLabel={getPageDisplayLabel(activeBook.pages, activePageIndex, {
+                      includeTotal: true,
+                    })}
                     bookType={activeBook.bookType}
                     selectedItemId={selectedItemId}
+                    backgroundSelected={backgroundSelected}
                     drawSettings={drawSettings}
                     isMobile={false}
                     isTouch={isTouch}
-                    onSelectItem={setSelectedItemId}
+                    onSelectItem={handleSelectItem}
+                    onSelectBackground={handleSelectBackground}
+                    onEditBackground={handleEditBackground}
+                    onEditCoverField={handleEditCoverField}
                     onUpdateItem={handleUpdateItem}
                     onCommitHistory={commitPendingHistory}
                     onDeleteItem={handleDeleteItem}
@@ -1159,7 +1349,16 @@ export default function App() {
                     page={activePage}
                     bookType={activeBook.bookType}
                     selectedItem={selectedItem}
-                    onSelectItem={setSelectedItemId}
+                    backgroundSelected={backgroundSelected}
+                    bgEditPulse={bgEditPulse}
+                    activeComicPanel={activeComicPanel}
+                    onActiveComicPanelChange={setActiveComicPanel}
+                    onOpenScenesTab={() => {
+                      setDockTab('scenes');
+                      setSceneFocusTick((n) => n + 1);
+                    }}
+                    onCommitHistory={commitPendingHistory}
+                    onSelectItem={handleSelectItem}
                     onUpdateItem={handleUpdateItem}
                     onReorderItem={handleReorderItem}
                     onDuplicateItem={handleDuplicateItem}
@@ -1211,8 +1410,11 @@ export default function App() {
                   onSelectPage={(id) => {
                     setActivePageId(id);
                     setSelectedItemId(null);
+                    setBackgroundSelected(false);
+                    setActiveComicPanel(0);
                   }}
                   onAddPage={handleAddPage}
+                  onAddCover={handleAddCover}
                   onDuplicatePage={handleDuplicatePage}
                   onDeletePage={handleDeletePage}
                   onMovePage={handleMovePage}

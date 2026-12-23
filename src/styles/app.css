@@ -1173,6 +1173,7 @@ button {
   position: absolute;
   inset: 0;
   z-index: 30;
+  pointer-events: none;
 }
 
 .item-hit-target {
@@ -1180,6 +1181,7 @@ button {
   cursor: grab;
   background: transparent;
   border: 1px solid transparent;
+  pointer-events: auto;
 }
 
 .item-hit-target:hover {
@@ -2725,4 +2727,73 @@ button {
     height: 26px;
     top: -36px;
   }
+}
+
+/* Editable cover & back-cover text inside PageRenderer (editor mode) */
+.cover-editable-text {
+  pointer-events: auto;
+  cursor: text;
+  border-radius: 8px;
+  outline: 1.5px dashed transparent;
+  outline-offset: 2px;
+  transition: outline-color 0.15s ease, background-color 0.15s ease;
+}
+
+.cover-editable-text:hover {
+  outline-color: var(--primary);
+  background-color: rgba(201, 86, 47, 0.1);
+}
+
+/* Selected / pulsed Background Inspector section */
+.inspector-section.is-bg-selected {
+  background: var(--primary-soft);
+  border-radius: var(--radius-sm);
+  margin: 0 -4px;
+  padding: 10px 8px;
+  border: 1.5px solid rgba(201, 86, 47, 0.35);
+}
+
+@keyframes inspectorPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(201, 86, 47, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(201, 86, 47, 0.18);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(201, 86, 47, 0);
+  }
+}
+
+.inspector-highlight-pulse {
+  animation: inspectorPulse 0.9s ease-out;
+}
+
+@keyframes fieldFlash {
+  0% {
+    box-shadow: 0 0 0 0 rgba(201, 86, 47, 0.55);
+    border-color: var(--primary);
+  }
+  60% {
+    box-shadow: 0 0 0 5px rgba(201, 86, 47, 0.2);
+    border-color: var(--primary);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(201, 86, 47, 0);
+  }
+}
+
+.field-focus-flash {
+  animation: fieldFlash 0.95s ease-out;
+}
+
+.add-cover-btn {
+  min-width: 64px;
+  font-size: 11px;
+  padding: 0 8px;
+  border-style: dashed;
+}
+
+.mobile-bg-quick-bar .mobile-qs-top {
+  gap: 6px;
 }

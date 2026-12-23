@@ -43,6 +43,43 @@ export function getItemDisplayName(item: CanvasItem): string {
   return `Shape: ${item.shapeType}`;
 }
 
+export type CoverEditField =
+  | 'cover-title'
+  | 'cover-subtitle'
+  | 'cover-author'
+  | 'back-blurb'
+  | 'back-credit'
+  | 'back-end';
+
+export function getStoryPageNumber(pages: StoryPage[], index: number): number {
+  let count = 0;
+  for (let i = 0; i <= index && i < pages.length; i++) {
+    if (pages[i].role === 'story') count++;
+  }
+  return Math.max(1, count);
+}
+
+export function getTotalStoryPages(pages: StoryPage[]): number {
+  return pages.reduce((acc, p) => acc + (p.role === 'story' ? 1 : 0), 0);
+}
+
+export function getPageDisplayLabel(
+  pages: StoryPage[],
+  index: number,
+  opts?: { short?: boolean; includeTotal?: boolean },
+): string {
+  const page = pages[index];
+  if (!page) return 'Page';
+  if (page.role === 'front-cover') return opts?.short ? 'Cover' : 'Front Cover';
+  if (page.role === 'back-cover') return opts?.short ? 'Back' : 'Back Cover';
+  const num = getStoryPageNumber(pages, index);
+  if (opts?.includeTotal) {
+    const total = getTotalStoryPages(pages);
+    return `Page ${num} of ${total}`;
+  }
+  return `Page ${num}`;
+}
+
 function renderBackgroundNode(bg: PageBackground | undefined, uid: string) {
   if (!bg) {
     return <div style={{ width: '100%', height: '100%', background: '#FFFDF8' }} />;
@@ -545,6 +582,7 @@ interface PageRendererProps {
   mode?: 'editor' | 'thumbnail' | 'reader' | 'print';
   activeWordIndex?: number | null;
   className?: string;
+  onEditCoverField?: (field: CoverEditField) => void;
 }
 
 export function PageRenderer({
@@ -553,6 +591,7 @@ export function PageRenderer({
   mode = 'reader',
   activeWordIndex = null,
   className = '',
+  onEditCoverField,
 }: PageRendererProps) {
   const uid = useId().replace(/:/g, '');
   const config = BOOK_TYPES[bookType];
@@ -690,136 +729,180 @@ export function PageRenderer({
       )}
 
       {/* Layer 5: Front Cover Overlay */}
-      {page.role === 'front-cover' && page.coverMeta && (
-        <div className={`cover-overlay pos-${page.coverMeta.position || 'top'}`}>
-          {page.coverMeta.showBadge && mode !== 'thumbnail' && (
-            <div
-              style={{
-                display: 'inline-block',
-                margin: '0 auto 8px',
-                padding: '2px 10px',
-                borderRadius: 999,
-                background: 'rgba(201, 86, 47, 0.92)',
-                color: '#fff',
-                fontSize: 10,
-                fontWeight: 800,
-                letterSpacing: '0.08em',
-                textTransform: 'uppercase',
-              }}
-            >
-              {config.label}
-            </div>
-          )}
-          <h3
-            className="cover-title-text"
-            style={{
-              color: page.coverMeta.textColor || '#2A211B',
-              fontSize: mode === 'thumbnail' ? '8px' : 'clamp(22px, 3.6vw, 40px)',
-            }}
-          >
-            {page.coverMeta.title || 'Untitled Storybook'}
-          </h3>
-          {page.coverMeta.subtitle && mode !== 'thumbnail' && (
-            <p
-              className="cover-subtitle-text"
-              style={{
-                color: page.coverMeta.textColor || '#2A211B',
-                fontSize: 'clamp(12px, 1.5vw, 17px)',
-              }}
-            >
-              {page.coverMeta.subtitle}
-            </p>
-          )}
-          {page.coverMeta.author && mode !== 'thumbnail' && (
-            <span className="cover-author-pill" style={{ fontSize: 'clamp(10px, 1.1vw, 13px)' }}>
-              by {page.coverMeta.author}
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* Layer 5: Back Cover Overlay */}
-      {page.role === 'back-cover' && page.backCoverMeta && (
-        <div className="back-cover-overlay">
-          {page.backCoverMeta.showTheEndStamp && (
-            <div
-              style={{
-                fontFamily: "'Fraunces', Georgia, serif",
-                fontWeight: 700,
-                fontSize: mode === 'thumbnail' ? '8px' : 'clamp(20px, 3vw, 34px)',
-                color: page.backCoverMeta.textColor || '#2A211B',
-                letterSpacing: '0.04em',
-              }}
-            >
-              The End
-            </div>
-          )}
-          {page.backCoverMeta.blurb && mode !== 'thumbnail' && (
-            <p
-              style={{
-                margin: 0,
-                maxWidth: '78%',
-                fontFamily: "'Literata', Georgia, serif",
-                fontSize: 'clamp(11px, 1.3vw, 15px)',
-                lineHeight: 1.5,
-                color: page.backCoverMeta.textColor || '#2A211B',
-                background:
-                  page.backCoverMeta.textColor === '#2A211B'
-                    ? 'rgba(255,253,248,0.68)'
-                    : 'rgba(15,23,42,0.48)',
-                padding: '10px 14px',
-                borderRadius: 12,
-              }}
-            >
-              {page.backCoverMeta.blurb}
-            </p>
-          )}
-          {mode !== 'thumbnail' && (
-            <div
-              style={{
-                width: '100%',
-                display: 'flex',
-                alignItems: 'flex-end',
-                justifyContent: 'space-between',
-                marginTop: 8,
-              }}
-            >
-              <span
+      {page.role === 'front-cover' && page.coverMeta && (() => {
+        const editable = mode === 'editor' && Boolean(onEditCoverField);
+        const editProps = (field: CoverEditField) =>
+          editable
+            ? {
+                title: 'Click to edit',
+                onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
+                onDoubleClick: (e: React.MouseEvent) => e.stopPropagation(),
+                onClick: (e: React.MouseEvent) => {
+                  e.stopPropagation();
+                  onEditCoverField?.(field);
+                },
+              }
+            : {};
+        return (
+          <div className={`cover-overlay pos-${page.coverMeta.position || 'top'}`}>
+            {page.coverMeta.showBadge && mode !== 'thumbnail' && (
+              <div
                 style={{
-                  fontSize: 12,
-                  fontWeight: 700,
-                  color: page.backCoverMeta.textColor || '#2A211B',
+                  display: 'inline-block',
+                  margin: '0 auto 8px',
+                  padding: '2px 10px',
+                  borderRadius: 999,
+                  background: 'rgba(201, 86, 47, 0.92)',
+                  color: '#fff',
+                  fontSize: 10,
+                  fontWeight: 800,
+                  letterSpacing: '0.08em',
+                  textTransform: 'uppercase',
                 }}
               >
-                {page.backCoverMeta.authorCredit}
+                {config.label}
+              </div>
+            )}
+            <h3
+              className={`cover-title-text ${editable ? 'cover-editable-text' : ''}`}
+              style={{
+                color: page.coverMeta.textColor || '#2A211B',
+                fontSize: mode === 'thumbnail' ? '8px' : 'clamp(22px, 3.6vw, 40px)',
+                alignSelf: 'center',
+              }}
+              {...editProps('cover-title')}
+            >
+              {page.coverMeta.title || 'Untitled Storybook'}
+            </h3>
+            {page.coverMeta.subtitle && mode !== 'thumbnail' && (
+              <p
+                className={`cover-subtitle-text ${editable ? 'cover-editable-text' : ''}`}
+                style={{
+                  color: page.coverMeta.textColor || '#2A211B',
+                  fontSize: 'clamp(12px, 1.5vw, 17px)',
+                  alignSelf: 'center',
+                }}
+                {...editProps('cover-subtitle')}
+              >
+                {page.coverMeta.subtitle}
+              </p>
+            )}
+            {page.coverMeta.author && mode !== 'thumbnail' && (
+              <span
+                className={`cover-author-pill ${editable ? 'cover-editable-text' : ''}`}
+                style={{ fontSize: 'clamp(10px, 1.1vw, 13px)' }}
+                {...editProps('cover-author')}
+              >
+                by {page.coverMeta.author}
               </span>
-              {page.backCoverMeta.showBarcode && (
-                <div
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Layer 5: Back Cover Overlay */}
+      {page.role === 'back-cover' && page.backCoverMeta && (() => {
+        const editable = mode === 'editor' && Boolean(onEditCoverField);
+        const editProps = (field: CoverEditField) =>
+          editable
+            ? {
+                title: 'Click to edit',
+                onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
+                onDoubleClick: (e: React.MouseEvent) => e.stopPropagation(),
+                onClick: (e: React.MouseEvent) => {
+                  e.stopPropagation();
+                  onEditCoverField?.(field);
+                },
+              }
+            : {};
+        return (
+          <div className="back-cover-overlay">
+            {page.backCoverMeta.showTheEndStamp && (
+              <div
+                className={editable ? 'cover-editable-text' : undefined}
+                style={{
+                  fontFamily: "'Fraunces', Georgia, serif",
+                  fontWeight: 700,
+                  fontSize: mode === 'thumbnail' ? '8px' : 'clamp(20px, 3vw, 34px)',
+                  color: page.backCoverMeta.textColor || '#2A211B',
+                  letterSpacing: '0.04em',
+                }}
+                {...editProps('back-end')}
+              >
+                The End
+              </div>
+            )}
+            {page.backCoverMeta.blurb && mode !== 'thumbnail' && (
+              <p
+                className={editable ? 'cover-editable-text' : undefined}
+                style={{
+                  margin: 0,
+                  maxWidth: '78%',
+                  fontFamily: "'Literata', Georgia, serif",
+                  fontSize: 'clamp(11px, 1.3vw, 15px)',
+                  lineHeight: 1.5,
+                  color: page.backCoverMeta.textColor || '#2A211B',
+                  background:
+                    page.backCoverMeta.textColor === '#2A211B'
+                      ? 'rgba(255,253,248,0.68)'
+                      : 'rgba(15,23,42,0.48)',
+                  padding: '10px 14px',
+                  borderRadius: 12,
+                }}
+                {...editProps('back-blurb')}
+              >
+                {page.backCoverMeta.blurb}
+              </p>
+            )}
+            {mode !== 'thumbnail' && (
+              <div
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'flex-end',
+                  justifyContent: 'space-between',
+                  marginTop: 8,
+                }}
+              >
+                <span
+                  className={editable ? 'cover-editable-text' : undefined}
                   style={{
-                    background: '#fff',
-                    padding: '4px 6px',
-                    borderRadius: 4,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: 2,
-                    boxShadow: '0 2px 6px rgba(0,0,0,0.18)',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    color: page.backCoverMeta.textColor || '#2A211B',
                   }}
+                  {...editProps('back-credit')}
                 >
-                  <div style={{ display: 'flex', gap: 1.5, height: 18 }}>
-                    {[2, 1, 3, 1, 2, 1, 1, 3, 2, 1, 2, 1, 3, 1].map((w, i) => (
-                      <div key={i} style={{ width: w, background: '#111827', height: '100%' }} />
-                    ))}
+                  {page.backCoverMeta.authorCredit}
+                </span>
+                {page.backCoverMeta.showBarcode && (
+                  <div
+                    style={{
+                      background: '#fff',
+                      padding: '4px 6px',
+                      borderRadius: 4,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 2,
+                      boxShadow: '0 2px 6px rgba(0,0,0,0.18)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', gap: 1.5, height: 18 }}>
+                      {[2, 1, 3, 1, 2, 1, 1, 3, 2, 1, 2, 1, 3, 1].map((w, i) => (
+                        <div key={i} style={{ width: w, background: '#111827', height: '100%' }} />
+                      ))}
+                    </div>
+                    <span style={{ fontSize: 6.5, color: '#374151', fontFamily: 'monospace' }}>
+                      STORYCRAFT-V1
+                    </span>
                   </div>
-                  <span style={{ fontSize: 6.5, color: '#374151', fontFamily: 'monospace' }}>
-                    STORYCRAFT-V1
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Layer 5: Visual Novel in-scene dialogue overlay (Reader & Print) */}
       {showVnOverlay && (

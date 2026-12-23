@@ -3,6 +3,7 @@ import {
   Brush,
   Copy,
   FlipHorizontal2,
+  Image as ImageIcon,
   Minus,
   Plus,
   RotateCw,
@@ -16,21 +17,31 @@ import {
   type DrawSettings,
   type StoryPage,
 } from '../types/storybook';
-import { BOOK_TYPES } from '../data/bookTypes';
-import { PageRenderer, getItemDisplayName, sortCanvasItems } from './PageRenderer';
+import { BOOK_TYPES, getComicLayout } from '../data/bookTypes';
+import { BACKGROUND_SCENE_MAP } from '../data/backgroundsCatalog';
+import {
+  PageRenderer,
+  getItemDisplayName,
+  sortCanvasItems,
+  type CoverEditField,
+} from './PageRenderer';
 
 interface StoryCanvasProps {
   page: StoryPage;
-  pageIndex: number;
-  totalPages: number;
+  pageLabel: string;
   bookType: BookType;
   selectedItemId: string | null;
+  backgroundSelected?: boolean;
   drawSettings: DrawSettings;
   isMobile?: boolean;
   isTouch?: boolean;
   hideNarration?: boolean;
   onOpenMobileInspector?: () => void;
+  onOpenMobileScenes?: () => void;
   onSelectItem: (id: string | null) => void;
+  onSelectBackground?: (panelIndex?: number) => void;
+  onEditBackground?: (panelIndex?: number) => void;
+  onEditCoverField?: (field: CoverEditField) => void;
   onUpdateItem: (id: string, patch: Partial<CanvasItem>, commitHistory?: boolean) => void;
   onCommitHistory: () => void;
   onDeleteItem: (id: string) => void;
@@ -59,6 +70,7 @@ type DragState =
   | {
       mode: 'resize';
       itemId: string;
+      itemKind: CanvasItem['kind'];
       pointerId: number;
       handle: 'nw' | 'ne' | 'sw' | 'se';
       startX: number;
@@ -83,16 +95,20 @@ const ZOOM_STEP = 0.1;
 
 export function StoryCanvas({
   page,
-  pageIndex,
-  totalPages,
+  pageLabel,
   bookType,
   selectedItemId,
+  backgroundSelected = false,
   drawSettings,
   isMobile = false,
   isTouch = false,
   hideNarration = false,
   onOpenMobileInspector,
+  onOpenMobileScenes,
   onSelectItem,
+  onSelectBackground,
+  onEditBackground,
+  onEditCoverField,
   onUpdateItem,
   onCommitHistory,
   onDeleteItem,
@@ -170,8 +186,7 @@ export function StoryCanvas({
         const dyPct = (dyPx / dragState.rect.height) * 100;
         const sx = dragState.handle.includes('e') ? 1 : -1;
         const sy = dragState.handle.includes('s') ? 1 : -1;
-        const item = page.items.find((i) => i.id === dragState.itemId);
-        if (item?.kind === 'sticker') {
+        if (dragState.itemKind === 'sticker') {
           // Proportional corner resize for stickers so touch dragging feels steady & never distorts
           const delta = (dxPct * sx + dyPct * sy);
           const scale = Math.max(0.2, (dragState.origW + delta) / Math.max(1, dragState.origW));
@@ -211,7 +226,7 @@ export function StoryCanvas({
       window.removeEventListener('pointerup', handleUp);
       window.removeEventListener('pointercancel', handleUp);
     };
-  }, [dragState, isTouch, page.items]);
+  }, [dragState, isTouch]);
 
   // Freehand drawing pointer handlers
   const getCanvasPct = (e: React.PointerEvent): [number, number] | null => {
@@ -388,6 +403,51 @@ export function StoryCanvas({
     onSelectItem(null);
   };
 
+  const detectComicPanelAtEvent = (e: React.PointerEvent | React.MouseEvent): number | undefined => {
+    const isComicMulti =
+      bookType === 'comic-book' &&
+      page.role === 'story' &&
+      page.panelLayout &&
+      page.panelLayout !== 'single';
+    if (!isComicMulti || !viewportRef.current) return undefined;
+    const layout = getComicLayout(page.panelLayout);
+    const rect = viewportRef.current.getBoundingClientRect();
+    const xPct = ((e.clientX - rect.left) / rect.width) * 100;
+    const yPct = ((e.clientY - rect.top) / rect.height) * 100;
+    const hit = layout.panels.find(
+      (p) => xPct >= p.x && xPct <= p.x + p.w && yPct >= p.y && yPct <= p.y + p.h,
+    );
+    return hit?.index;
+  };
+
+  const handleItemDoubleClick = (item: CanvasItem) => {
+    onSelectItem(item.id);
+    if (item.kind === 'dialogue' || item.kind === 'wordart' || item.kind === 'shape') {
+      setEditingItemId(item.id);
+      return;
+    }
+    if (isMobile) {
+      onOpenMobileInspector?.();
+    } else {
+      window.setTimeout(() => {
+        const el = document.getElementById('inspector-item-name') as HTMLInputElement | null;
+        if (el) {
+          el.focus();
+          el.select();
+        }
+      }, 30);
+    }
+  };
+
+  const activeBgLabel =
+    page.background.type === 'scene'
+      ? BACKGROUND_SCENE_MAP[page.background.sceneId || 'warm-paper']?.name ?? 'Scene'
+      : page.background.type === 'solid'
+        ? `Solid ${page.background.color || '#FFFDF8'}`
+        : page.background.type === 'gradient'
+          ? '2-Color Gradient'
+          : 'Custom Photo';
+
   const sizingClass =
     bookType === 'comic-book'
       ? 'comic-sizing'
@@ -395,12 +455,7 @@ export function StoryCanvas({
         ? 'vn-sizing'
         : '';
 
-  const roleLabel =
-    page.role === 'front-cover'
-      ? 'Front Cover'
-      : page.role === 'back-cover'
-        ? 'Back Cover'
-        : `Page ${pageIndex} of ${totalPages - 2}`;
+  const roleLabel = pageLabel;
 
   const editingItem = editingItemId
     ? page.items.find((i) => i.id === editingItemId)
@@ -465,7 +520,9 @@ export function StoryCanvas({
               <span style={{ fontSize: 11.5, color: 'var(--text-faint)', fontWeight: 600 }}>
                 {drawSettings.active
                   ? 'Drag to sketch on canvas'
-                  : 'Click or drag stickers · Double-click text to edit'}
+                  : backgroundSelected && !selectedItem
+                    ? 'Background selected · Double-click to edit'
+                    : 'Click or drag stickers · Double-click text or background to edit'}
               </span>
             )}
           </div>
@@ -494,7 +551,25 @@ export function StoryCanvas({
               <div
                 ref={viewportRef}
                 id="story-canvas-viewport"
-                className={`canvas-viewport ${dropActive ? 'drop-active' : ''} ${drawSettings.active ? 'draw-mode' : ''}`}
+                className={`canvas-viewport ${dropActive ? 'drop-active' : ''} ${drawSettings.active ? 'draw-mode' : ''} ${backgroundSelected && !selectedItem && !drawSettings.active ? 'bg-selected' : ''}`}
+                onPointerDown={(e) => {
+                  if (drawSettings.active) return;
+                  if (editingItemId) {
+                    setEditingItemId(null);
+                    onCommitHistory();
+                  }
+                  const panelIdx = detectComicPanelAtEvent(e);
+                  if (onSelectBackground) {
+                    onSelectBackground(panelIdx);
+                  } else {
+                    onSelectItem(null);
+                  }
+                }}
+                onDoubleClick={(e) => {
+                  if (drawSettings.active) return;
+                  const panelIdx = detectComicPanelAtEvent(e);
+                  onEditBackground?.(panelIdx);
+                }}
                 onPointerDownCapture={handleViewportPointerDownCapture}
                 onPointerMoveCapture={handleViewportPointerMoveCapture}
                 onPointerUpCapture={handleViewportPointerUpCapture}
@@ -523,18 +598,16 @@ export function StoryCanvas({
                   }
                 }}
               >
-                <PageRenderer page={page} bookType={bookType} mode="editor" />
+                <PageRenderer
+                  page={page}
+                  bookType={bookType}
+                  mode="editor"
+                  onEditCoverField={drawSettings.active ? undefined : onEditCoverField}
+                />
 
-                {/* Interactive hit targets for EVERY item (uses pointerDown, NEVER racing onClick) */}
+                {/* Interactive hit targets for EVERY item (pointer-events: none wrapper so cover text & background stay clickable) */}
                 {!drawSettings.active && (
-                  <div
-                    className="item-hit-layer"
-                    onPointerDown={(e) => {
-                      if (e.target === e.currentTarget) {
-                        deselectAll();
-                      }
-                    }}
-                  >
+                  <div className="item-hit-layer">
                     {sortedItems.map((item, stackIdx) => (
                       <div
                         key={item.id}
@@ -551,14 +624,7 @@ export function StoryCanvas({
                         onPointerDown={(e) => beginMoveDrag(e, item)}
                         onDoubleClick={(e) => {
                           e.stopPropagation();
-                          if (
-                            item.kind === 'dialogue' ||
-                            item.kind === 'wordart' ||
-                            item.kind === 'shape'
-                          ) {
-                            onSelectItem(item.id);
-                            setEditingItemId(item.id);
-                          }
+                          handleItemDoubleClick(item);
                         }}
                       />
                     ))}
@@ -611,13 +677,7 @@ export function StoryCanvas({
                     onPointerDown={(e) => beginMoveDrag(e, selectedItem)}
                     onDoubleClick={(e) => {
                       e.stopPropagation();
-                      if (
-                        selectedItem.kind === 'dialogue' ||
-                        selectedItem.kind === 'wordart' ||
-                        selectedItem.kind === 'shape'
-                      ) {
-                        setEditingItemId(selectedItem.id);
-                      }
+                      handleItemDoubleClick(selectedItem);
                     }}
                   >
                     {/* Rotate Handle */}
@@ -662,6 +722,7 @@ export function StoryCanvas({
                           setDragState({
                             mode: 'resize',
                             itemId: selectedItem.id,
+                            itemKind: selectedItem.kind,
                             pointerId: e.pointerId,
                             handle,
                             startX: e.clientX,
@@ -831,6 +892,46 @@ export function StoryCanvas({
           </div>
         )}
 
+        {/* Mobile Background Quick Bar when background is tapped */}
+        {isMobile && backgroundSelected && !selectedItem && !drawSettings.active && (
+          <div
+            id="mobile-bg-quick-bar"
+            className="mobile-quick-size-bar mobile-bg-quick-bar"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <div className="mobile-qs-top">
+              <span className="mobile-qs-name" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <ImageIcon size={13} />
+                BG: {activeBgLabel}
+              </span>
+              <div className="mobile-qs-actions">
+                {onOpenMobileScenes && (
+                  <button
+                    type="button"
+                    id="mobile-bg-change-btn"
+                    className="btn btn-sm"
+                    style={{ height: 28, padding: '0 8px', fontSize: 11.5 }}
+                    onClick={onOpenMobileScenes}
+                  >
+                    Change Scene
+                  </button>
+                )}
+                {onOpenMobileInspector && (
+                  <button
+                    type="button"
+                    id="mobile-bg-colors-btn"
+                    className="btn btn-sm btn-primary"
+                    style={{ height: 28, padding: '0 8px', fontSize: 11.5 }}
+                    onClick={onOpenMobileInspector}
+                  >
+                    Edit Colors
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Narration / Cover Fields directly below the Art Canvas (desktop only; mobile uses Words tab) */}
         {!hideNarration && (
         <div className={`narration-card ${sizingClass}`}>
@@ -839,7 +940,7 @@ export function StoryCanvas({
               <div className="narration-header">
                 <label>Front Cover Details</label>
                 <span style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>
-                  You can also decorate the cover with stickers &amp; WordArt!
+                  Click cover text to edit · Add stickers &amp; WordArt too!
                 </span>
               </div>
               <div className="cover-fields-grid">
@@ -854,6 +955,7 @@ export function StoryCanvas({
                         coverMeta: { ...page.coverMeta!, title: e.target.value },
                       })
                     }
+                    onBlur={() => onCommitHistory()}
                   />
                 </div>
                 <div className="field">
@@ -867,6 +969,7 @@ export function StoryCanvas({
                         coverMeta: { ...page.coverMeta!, author: e.target.value },
                       })
                     }
+                    onBlur={() => onCommitHistory()}
                   />
                 </div>
                 <div className="field">
@@ -880,6 +983,7 @@ export function StoryCanvas({
                         coverMeta: { ...page.coverMeta!, subtitle: e.target.value },
                       })
                     }
+                    onBlur={() => onCommitHistory()}
                   />
                 </div>
                 <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
@@ -911,6 +1015,7 @@ export function StoryCanvas({
                           coverMeta: { ...page.coverMeta!, textColor: e.target.value },
                         })
                       }
+                      onBlur={() => onCommitHistory()}
                       style={{
                         width: 40,
                         height: 34,
@@ -929,6 +1034,9 @@ export function StoryCanvas({
             <>
               <div className="narration-header">
                 <label>Back Cover Details</label>
+                <span style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>
+                  Click back cover text to edit
+                </span>
               </div>
               <div className="field" style={{ marginBottom: 10 }}>
                 <label htmlFor="back-blurb-field">Story Blurb</label>
@@ -940,6 +1048,7 @@ export function StoryCanvas({
                       backCoverMeta: { ...page.backCoverMeta!, blurb: e.target.value },
                     })
                   }
+                  onBlur={() => onCommitHistory()}
                   placeholder="Write a short summary for the back of your book..."
                 />
               </div>
@@ -955,6 +1064,7 @@ export function StoryCanvas({
                         backCoverMeta: { ...page.backCoverMeta!, authorCredit: e.target.value },
                       })
                     }
+                    onBlur={() => onCommitHistory()}
                   />
                 </div>
                 <div
@@ -970,6 +1080,7 @@ export function StoryCanvas({
                     style={{ display: 'flex', gap: 5, alignItems: 'center', fontSize: 12, fontWeight: 600 }}
                   >
                     <input
+                      id="back-end-toggle"
                       type="checkbox"
                       checked={page.backCoverMeta.showTheEndStamp}
                       onChange={(e) =>
@@ -1008,6 +1119,7 @@ export function StoryCanvas({
                         backCoverMeta: { ...page.backCoverMeta!, textColor: e.target.value },
                       })
                     }
+                    onBlur={() => onCommitHistory()}
                     title="Back cover text color"
                     style={{
                       width: 32,
@@ -1046,6 +1158,7 @@ export function StoryCanvas({
                     placeholder="Speaker name (e.g., Captain Maya)"
                     value={page.speakerName || ''}
                     onChange={(e) => onUpdatePageMeta({ speakerName: e.target.value })}
+                    onBlur={() => onCommitHistory()}
                   />
                 </div>
               )}
@@ -1056,6 +1169,7 @@ export function StoryCanvas({
                 placeholder="Write the words for this page of your story..."
                 value={page.narration}
                 onChange={(e) => onUpdatePageMeta({ narration: e.target.value })}
+                onBlur={() => onCommitHistory()}
                 style={{
                   fontFamily: config.narrationFont,
                   fontSize:

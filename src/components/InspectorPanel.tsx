@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowDownToLine,
@@ -7,6 +7,7 @@ import {
   Copy,
   FlipHorizontal2,
   FlipVertical2,
+  Image as ImageIcon,
   RotateCcw,
   Trash2,
 } from 'lucide-react';
@@ -18,6 +19,7 @@ import {
   TAIL_DIRECTIONS,
   WORDART_PRESETS,
 } from '../data/constants';
+import { BACKGROUND_SCENE_MAP } from '../data/backgroundsCatalog';
 import { COMIC_PANEL_LAYOUTS, getComicLayout } from '../data/bookTypes';
 import {
   MAX_ITEMS_PER_PAGE,
@@ -50,6 +52,12 @@ interface InspectorPanelProps {
   page: StoryPage;
   bookType: BookType;
   selectedItem: CanvasItem | null;
+  backgroundSelected?: boolean;
+  bgEditPulse?: number;
+  activeComicPanel?: number;
+  onActiveComicPanelChange?: (panelIndex: number) => void;
+  onOpenScenesTab?: () => void;
+  onCommitHistory?: () => void;
   onSelectItem: (id: string | null) => void;
   onUpdateItem: (id: string, patch: Partial<CanvasItem>, commitHistory?: boolean) => void;
   onReorderItem: (id: string, action: 'back' | 'backward' | 'forward' | 'front') => void;
@@ -66,6 +74,7 @@ interface ColorRemapGridProps {
   onChangeColor: (originalHex: string, newHex: string) => void;
   onResetColor: (originalHex: string) => void;
   onResetAll: () => void;
+  onCommitHistory?: () => void;
   idPrefix: string;
 }
 
@@ -75,6 +84,7 @@ function ColorRemapGrid({
   onChangeColor,
   onResetColor,
   onResetAll,
+  onCommitHistory,
   idPrefix,
 }: ColorRemapGridProps) {
   const hasAny = hasActiveColorOverrides(overrides);
@@ -106,6 +116,7 @@ function ColorRemapGrid({
                   type="color"
                   value={currentHex}
                   onChange={(e) => onChangeColor(origHex, e.target.value.toUpperCase())}
+                  onBlur={() => onCommitHistory?.()}
                 />
               </label>
               {isChanged && (
@@ -141,6 +152,12 @@ export function InspectorPanel({
   page,
   bookType,
   selectedItem,
+  backgroundSelected = false,
+  bgEditPulse = 0,
+  activeComicPanel,
+  onActiveComicPanelChange,
+  onOpenScenesTab,
+  onCommitHistory,
   onSelectItem,
   onUpdateItem,
   onReorderItem,
@@ -151,12 +168,33 @@ export function InspectorPanel({
   onClearForeground,
 }: InspectorPanelProps) {
   const [, setBundleTick] = useState(0);
-  const [sceneColorPanel, setSceneColorPanel] = useState<number>(0);
+  const [internalSceneColorPanel, setInternalSceneColorPanel] = useState<number>(0);
+  const sceneColorPanel = activeComicPanel ?? internalSceneColorPanel;
+  const setSceneColorPanel = (idx: number) => {
+    setInternalSceneColorPanel(idx);
+    onActiveComicPanelChange?.(idx);
+  };
+  const bgSectionRef = useRef<HTMLDivElement>(null);
+  const [bgHighlight, setBgHighlight] = useState(false);
 
   useEffect(() => {
     if (isStickerBundleReady()) return;
     return subscribeStickerBundle(() => setBundleTick((t) => t + 1));
   }, []);
+
+  useEffect(() => {
+    if (bgEditPulse > 0 && !selectedItem) {
+      setBgHighlight(true);
+      const tScroll = window.setTimeout(() => {
+        bgSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 40);
+      const tClear = window.setTimeout(() => setBgHighlight(false), 1200);
+      return () => {
+        window.clearTimeout(tScroll);
+        window.clearTimeout(tClear);
+      };
+    }
+  }, [bgEditPulse, selectedItem]);
 
   const isPageFull = page.items.length >= MAX_ITEMS_PER_PAGE;
   const sortedItems = sortCanvasItems(page.items).reverse();
@@ -172,6 +210,15 @@ export function InspectorPanel({
   const activeBg = comicLayout
     ? (page.panelBackgrounds?.[effectivePanelIdx] ?? page.background)
     : page.background;
+
+  const activeBgLabel =
+    activeBg.type === 'scene'
+      ? BACKGROUND_SCENE_MAP[activeBg.sceneId || 'warm-paper']?.name ?? 'Scene'
+      : activeBg.type === 'solid'
+        ? `Solid ${activeBg.color || '#FFFDF8'}`
+        : activeBg.type === 'gradient'
+          ? '2-Color Gradient'
+          : 'Custom Photo';
 
   const stickerColors =
     selectedItem?.kind === 'sticker' && !selectedItem.isCustomUpload
@@ -236,7 +283,11 @@ export function InspectorPanel({
             minWidth: 0,
           }}
         >
-          {selectedItem ? getItemDisplayName(selectedItem) : 'Page Inspector'}
+          {selectedItem
+            ? getItemDisplayName(selectedItem)
+            : backgroundSelected
+              ? 'Background Inspector'
+              : 'Page Inspector'}
         </h2>
         {selectedItem && (
           <button
@@ -277,6 +328,7 @@ export function InspectorPanel({
                       onUpdateItem(selectedItem.id, { customLabel: e.target.value }, false);
                     }
                   }}
+                  onBlur={() => onCommitHistory?.()}
                 />
               </div>
             </div>
@@ -308,6 +360,7 @@ export function InspectorPanel({
                       onResetAll={() =>
                         onUpdateItem(selectedItem.id, { colorOverrides: {} }, true)
                       }
+                      onCommitHistory={onCommitHistory}
                       idPrefix="stk-clr"
                     />
                   </>
@@ -474,6 +527,7 @@ export function InspectorPanel({
                     onChange={(e) =>
                       onUpdateItem(selectedItem.id, { rotation: Number(e.target.value) }, false)
                     }
+                    onPointerUp={() => onCommitHistory?.()}
                   />
                 </div>
               </div>
@@ -490,6 +544,7 @@ export function InspectorPanel({
                     onChange={(e) =>
                       onUpdateItem(selectedItem.id, { opacity: Number(e.target.value) }, false)
                     }
+                    onPointerUp={() => onCommitHistory?.()}
                   />
                 </div>
               </div>
@@ -551,6 +606,7 @@ export function InspectorPanel({
                       onChange={(e) =>
                         onUpdateItem(selectedItem.id, { strokeColor: e.target.value }, false)
                       }
+                      onBlur={() => onCommitHistory?.()}
                       style={{ width: 34, height: 30, border: 'none', padding: 0, background: 'none' }}
                     />
                     <select
@@ -585,6 +641,7 @@ export function InspectorPanel({
                         false,
                       )
                     }
+                    onPointerUp={() => onCommitHistory?.()}
                     style={{ accentColor: 'var(--primary)' }}
                   />
                 </div>
@@ -598,6 +655,7 @@ export function InspectorPanel({
                     onChange={(e) =>
                       onUpdateItem(selectedItem.id, { label: e.target.value }, false)
                     }
+                    onBlur={() => onCommitHistory?.()}
                   />
                 </div>
               </div>
@@ -677,6 +735,7 @@ export function InspectorPanel({
                         false,
                       )
                     }
+                    onPointerUp={() => onCommitHistory?.()}
                     style={{ accentColor: 'var(--primary)' }}
                   />
                 </div>
@@ -709,6 +768,7 @@ export function InspectorPanel({
                     onChange={(e) =>
                       onUpdateItem(selectedItem.id, { text: e.target.value }, false)
                     }
+                    onBlur={() => onCommitHistory?.()}
                   />
                 </div>
                 <div className="field">
@@ -774,6 +834,7 @@ export function InspectorPanel({
                     onChange={(e) =>
                       onUpdateItem(selectedItem.id, { fontSize: Number(e.target.value) }, false)
                     }
+                    onPointerUp={() => onCommitHistory?.()}
                     style={{ accentColor: 'var(--primary)' }}
                   />
                 </div>
@@ -786,6 +847,7 @@ export function InspectorPanel({
                       onChange={(e) =>
                         onUpdateItem(selectedItem.id, { fillColor: e.target.value }, false)
                       }
+                      onBlur={() => onCommitHistory?.()}
                       style={{ width: '100%', height: 28, border: 'none', padding: 0, background: 'none' }}
                     />
                   </div>
@@ -797,6 +859,7 @@ export function InspectorPanel({
                       onChange={(e) =>
                         onUpdateItem(selectedItem.id, { strokeColor: e.target.value }, false)
                       }
+                      onBlur={() => onCommitHistory?.()}
                       style={{ width: '100%', height: 28, border: 'none', padding: 0, background: 'none' }}
                     />
                   </div>
@@ -808,6 +871,7 @@ export function InspectorPanel({
                       onChange={(e) =>
                         onUpdateItem(selectedItem.id, { textColor: e.target.value }, false)
                       }
+                      onBlur={() => onCommitHistory?.()}
                       style={{ width: '100%', height: 28, border: 'none', padding: 0, background: 'none' }}
                     />
                   </div>
@@ -827,6 +891,7 @@ export function InspectorPanel({
                     onChange={(e) =>
                       onUpdateItem(selectedItem.id, { text: e.target.value }, false)
                     }
+                    onBlur={() => onCommitHistory?.()}
                   />
                 </div>
                 <div className="field">
@@ -871,6 +936,7 @@ export function InspectorPanel({
                         false,
                       )
                     }
+                    onPointerUp={() => onCommitHistory?.()}
                     style={{ accentColor: 'var(--primary)' }}
                   />
                 </div>
@@ -883,6 +949,7 @@ export function InspectorPanel({
                       onChange={(e) =>
                         onUpdateItem(selectedItem.id, { fillColor: e.target.value }, false)
                       }
+                      onBlur={() => onCommitHistory?.()}
                       style={{ width: '100%', height: 28, border: 'none', padding: 0, background: 'none' }}
                     />
                   </div>
@@ -894,6 +961,7 @@ export function InspectorPanel({
                       onChange={(e) =>
                         onUpdateItem(selectedItem.id, { strokeColor: e.target.value }, false)
                       }
+                      onBlur={() => onCommitHistory?.()}
                       style={{ width: '100%', height: 28, border: 'none', padding: 0, background: 'none' }}
                     />
                   </div>
@@ -926,50 +994,23 @@ export function InspectorPanel({
           </>
         ) : (
           /* ================= PAGE OVERVIEW (NOTHING SELECTED) ================= */
-          <>
-            {bookType === 'comic-book' && page.role === 'story' && (
-              <div className="inspector-section">
-                <div className="inspector-section-title">Comic Panel Layout</div>
-                <div className="layout-picker layout-picker-4">
-                  {COMIC_PANEL_LAYOUTS.map((layout) => {
-                    const active = (page.panelLayout ?? 'single') === layout.id;
-                    return (
-                      <button
-                        key={layout.id}
-                        type="button"
-                        id={`comic-layout-${layout.id}`}
-                        className={`layout-tile ${active ? 'active' : ''}`}
-                        onClick={() => onSetComicLayout(layout.id)}
-                      >
-                        <svg viewBox="0 0 100 100" style={{ width: 34, height: 34 }}>
-                          {layout.panels.map((p) => (
-                            <rect
-                              key={p.index}
-                              x={p.x}
-                              y={p.y}
-                              width={p.w}
-                              height={p.h}
-                              fill={active ? 'var(--primary-soft)' : 'var(--surface-subtle)'}
-                              stroke="currentColor"
-                              strokeWidth="4"
-                              rx="2"
-                            />
-                          ))}
-                        </svg>
-                        <span>{layout.label}</span>
-                      </button>
-                    );
-                  })}
+          (() => {
+            const backgroundSection = (
+              <div
+                ref={bgSectionRef}
+                id="inspector-background-section"
+                className={`inspector-section ${backgroundSelected ? 'is-bg-selected' : ''} ${bgHighlight ? 'inspector-highlight-pulse' : ''}`}
+              >
+                <div
+                  className="inspector-section-title"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}
+                >
+                  <span>Background</span>
+                  <span style={{ fontWeight: 600, fontSize: 10.5, textTransform: 'none', color: 'var(--text-muted)' }}>
+                    {activeBgLabel}
+                  </span>
                 </div>
-              </div>
-            )}
 
-            {/* Background Scene Isolated Color Editor */}
-            {activeBg.type === 'scene' && sceneColors.length > 0 && (
-              <div className="inspector-section">
-                <div className="inspector-section-title">
-                  Background Scene Colors ({sceneColors.length})
-                </div>
                 {comicLayout && (
                   <div className="chip-row" style={{ marginBottom: 4 }}>
                     {comicLayout.panels.map((p) => (
@@ -984,81 +1025,259 @@ export function InspectorPanel({
                     ))}
                   </div>
                 )}
-                <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.35 }}>
-                  Recolor sky, hills, trees, buildings, and details right inside the scene lines.
-                </p>
-                <ColorRemapGrid
-                  colors={sceneColors}
-                  overrides={activeBg.colorOverrides}
-                  onChangeColor={updateSceneColor}
-                  onResetColor={resetSceneColor}
-                  onResetAll={() =>
-                    onUpdateBackground(
-                      { ...activeBg, colorOverrides: {} },
-                      comicLayout ? effectivePanelIdx : undefined,
-                    )
-                  }
-                  idPrefix="bg-clr"
-                />
-              </div>
-            )}
 
-            <div className="inspector-section">
-              <div className="inspector-section-title">
-                Page Items ({page.items.length} / {MAX_ITEMS_PER_PAGE})
-              </div>
-              {sortedItems.length === 0 ? (
-                <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-faint)', lineHeight: 1.45 }}>
-                  This page is blank. Add stickers, shapes, arrows, speech bubbles, WordArt, or
-                  drawings from the left panel!
-                </p>
-              ) : (
-                <div className="layer-list">
-                  {sortedItems.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className="layer-row"
-                      onClick={() => onSelectItem(item.id)}
-                    >
-                      {item.kind === 'sticker' && (
-                        <StickerImage
-                          src={item.src}
-                          alt=""
-                          colorOverrides={item.colorOverrides}
-                          className="layer-row-thumb"
-                        />
-                      )}
-                      <span
-                        style={{
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                          minWidth: 0,
-                        }}
-                      >
-                        {getItemDisplayName(item)}
+                {onOpenScenesTab && (
+                  <button
+                    type="button"
+                    id="inspector-change-scene-btn"
+                    className="btn btn-sm"
+                    style={{ width: '100%' }}
+                    onClick={onOpenScenesTab}
+                  >
+                    <ImageIcon size={13} />
+                    {activeBg.type === 'image' ? 'Change Background' : 'Change Scene'}
+                  </button>
+                )}
+
+                {activeBg.type === 'scene' && sceneColors.length > 0 && (
+                  <>
+                    <div className="inspector-section-title" style={{ marginTop: 4 }}>
+                      Scene Colors ({sceneColors.length})
+                    </div>
+                    <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                      Recolor sky, hills, trees, buildings, and details right inside the scene lines.
+                    </p>
+                    <ColorRemapGrid
+                      colors={sceneColors}
+                      overrides={activeBg.colorOverrides}
+                      onChangeColor={updateSceneColor}
+                      onResetColor={resetSceneColor}
+                      onResetAll={() =>
+                        onUpdateBackground(
+                          { ...activeBg, colorOverrides: {} },
+                          comicLayout ? effectivePanelIdx : undefined,
+                        )
+                      }
+                      onCommitHistory={onCommitHistory}
+                      idPrefix="bg-clr"
+                    />
+                  </>
+                )}
+
+                {activeBg.type === 'solid' && (
+                  <div className="field">
+                    <label>Solid Color</label>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 }}>
+                      <input
+                        type="color"
+                        value={normalizeToHex6(activeBg.color) ?? '#FFFDF8'}
+                        onChange={(e) =>
+                          onUpdateBackground(
+                            { ...activeBg, color: e.target.value.toUpperCase() },
+                            comicLayout ? effectivePanelIdx : undefined,
+                          )
+                        }
+                        onBlur={() => onCommitHistory?.()}
+                        style={{ width: 42, height: 32, border: 'none', padding: 0, background: 'none' }}
+                      />
+                      <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>
+                        {(normalizeToHex6(activeBg.color) ?? '#FFFDF8')}
                       </span>
-                      <span className="layer-row-badge">{item.layerBand}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+                    </div>
+                    <div className="swatch-grid">
+                      {COLOR_SWATCHES.slice(0, 16).map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          className={`swatch ${normalizeToHex6(activeBg.color) === hex.toUpperCase() ? 'active' : ''}`}
+                          style={{ background: hex }}
+                          onClick={() =>
+                            onUpdateBackground(
+                              { ...activeBg, color: hex },
+                              comicLayout ? effectivePanelIdx : undefined,
+                            )
+                          }
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
 
-            {page.foregroundId && (
-              <div className="inspector-section">
-                <div className="inspector-section-title">Active Foreground</div>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={onClearForeground}
-                >
-                  Remove Foreground Overlay
-                </button>
+                {activeBg.type === 'gradient' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ display: 'flex', gap: 10 }}>
+                      <div className="field" style={{ flex: 1 }}>
+                        <label>From</label>
+                        <input
+                          type="color"
+                          value={normalizeToHex6(activeBg.gradientFrom) ?? '#7DD3FC'}
+                          onChange={(e) =>
+                            onUpdateBackground(
+                              { ...activeBg, gradientFrom: e.target.value.toUpperCase() },
+                              comicLayout ? effectivePanelIdx : undefined,
+                            )
+                          }
+                          onBlur={() => onCommitHistory?.()}
+                          style={{ width: '100%', height: 30, border: 'none', padding: 0, background: 'none' }}
+                        />
+                      </div>
+                      <div className="field" style={{ flex: 1 }}>
+                        <label>To</label>
+                        <input
+                          type="color"
+                          value={normalizeToHex6(activeBg.gradientTo) ?? '#FEF08A'}
+                          onChange={(e) =>
+                            onUpdateBackground(
+                              { ...activeBg, gradientTo: e.target.value.toUpperCase() },
+                              comicLayout ? effectivePanelIdx : undefined,
+                            )
+                          }
+                          onBlur={() => onCommitHistory?.()}
+                          style={{ width: '100%', height: 30, border: 'none', padding: 0, background: 'none' }}
+                        />
+                      </div>
+                    </div>
+                    <div className="field">
+                      <label>Angle ({activeBg.gradientAngle ?? 180}°)</label>
+                      <div className="slider-row">
+                        <input
+                          type="range"
+                          min={0}
+                          max={360}
+                          step={5}
+                          value={activeBg.gradientAngle ?? 180}
+                          onChange={(e) =>
+                            onUpdateBackground(
+                              { ...activeBg, gradientAngle: Number(e.target.value) },
+                              comicLayout ? effectivePanelIdx : undefined,
+                            )
+                          }
+                          onPointerUp={() => onCommitHistory?.()}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {activeBg.type === 'image' && (
+                  <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                    Using a custom photo background. Tap Change Background to pick a scene, color,
+                    or gradient.
+                  </p>
+                )}
               </div>
-            )}
-          </>
+            );
+
+            const comicLayoutSection =
+              bookType === 'comic-book' && page.role === 'story' ? (
+                <div className="inspector-section">
+                  <div className="inspector-section-title">Comic Panel Layout</div>
+                  <div className="layout-picker layout-picker-4">
+                    {COMIC_PANEL_LAYOUTS.map((layout) => {
+                      const active = (page.panelLayout ?? 'single') === layout.id;
+                      return (
+                        <button
+                          key={layout.id}
+                          type="button"
+                          id={`comic-layout-${layout.id}`}
+                          className={`layout-tile ${active ? 'active' : ''}`}
+                          onClick={() => onSetComicLayout(layout.id)}
+                        >
+                          <svg viewBox="0 0 100 100" style={{ width: 34, height: 34 }}>
+                            {layout.panels.map((p) => (
+                              <rect
+                                key={p.index}
+                                x={p.x}
+                                y={p.y}
+                                width={p.w}
+                                height={p.h}
+                                fill={active ? 'var(--primary-soft)' : 'var(--surface-subtle)'}
+                                stroke="currentColor"
+                                strokeWidth="4"
+                                rx="2"
+                              />
+                            ))}
+                          </svg>
+                          <span>{layout.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null;
+
+            return (
+              <>
+                {backgroundSelected ? (
+                  <>
+                    {backgroundSection}
+                    {comicLayoutSection}
+                  </>
+                ) : (
+                  <>
+                    {comicLayoutSection}
+                    {backgroundSection}
+                  </>
+                )}
+
+                <div className="inspector-section">
+                  <div className="inspector-section-title">
+                    Page Items ({page.items.length} / {MAX_ITEMS_PER_PAGE})
+                  </div>
+                  {sortedItems.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-faint)', lineHeight: 1.45 }}>
+                      This page is blank. Add stickers, shapes, arrows, speech bubbles, WordArt, or
+                      drawings from the panel!
+                    </p>
+                  ) : (
+                    <div className="layer-list">
+                      {sortedItems.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className="layer-row"
+                          onClick={() => onSelectItem(item.id)}
+                        >
+                          {item.kind === 'sticker' && (
+                            <StickerImage
+                              src={item.src}
+                              alt=""
+                              colorOverrides={item.colorOverrides}
+                              className="layer-row-thumb"
+                            />
+                          )}
+                          <span
+                            style={{
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              minWidth: 0,
+                            }}
+                          >
+                            {getItemDisplayName(item)}
+                          </span>
+                          <span className="layer-row-badge">{item.layerBand}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {page.foregroundId && (
+                  <div className="inspector-section">
+                    <div className="inspector-section-title">Active Foreground</div>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={onClearForeground}
+                    >
+                      Remove Foreground Overlay
+                    </button>
+                  </div>
+                )}
+              </>
+            );
+          })()
         )}
       </div>
     </aside>

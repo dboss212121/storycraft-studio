@@ -5,12 +5,14 @@ interface MobileNarrationPanelProps {
   page: StoryPage;
   bookType: BookType;
   onUpdatePageMeta: (patch: Partial<StoryPage>) => void;
+  onCommitHistory?: () => void;
 }
 
 export function MobileNarrationPanel({
   page,
   bookType,
   onUpdatePageMeta,
+  onCommitHistory,
 }: MobileNarrationPanelProps) {
   const config = BOOK_TYPES[bookType];
 
@@ -30,6 +32,7 @@ export function MobileNarrationPanel({
                   coverMeta: { ...page.coverMeta!, title: e.target.value },
                 })
               }
+              onBlur={() => onCommitHistory?.()}
             />
           </div>
           <div className="field">
@@ -43,6 +46,7 @@ export function MobileNarrationPanel({
                   coverMeta: { ...page.coverMeta!, subtitle: e.target.value },
                 })
               }
+              onBlur={() => onCommitHistory?.()}
             />
           </div>
           <div className="cover-fields-grid">
@@ -57,26 +61,44 @@ export function MobileNarrationPanel({
                     coverMeta: { ...page.coverMeta!, author: e.target.value },
                   })
                 }
+                onBlur={() => onCommitHistory?.()}
               />
             </div>
-            <div className="field">
-              <label htmlFor="m-cover-pos">Position</label>
-              <select
-                id="m-cover-pos"
-                value={page.coverMeta.position}
-                onChange={(e) =>
-                  onUpdatePageMeta({
-                    coverMeta: {
-                      ...page.coverMeta!,
-                      position: e.target.value as 'top' | 'center' | 'bottom',
-                    },
-                  })
-                }
-              >
-                <option value="top">Top</option>
-                <option value="center">Center</option>
-                <option value="bottom">Bottom</option>
-              </select>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+              <div className="field" style={{ flex: 1 }}>
+                <label htmlFor="m-cover-pos">Position</label>
+                <select
+                  id="m-cover-pos"
+                  value={page.coverMeta.position}
+                  onChange={(e) =>
+                    onUpdatePageMeta({
+                      coverMeta: {
+                        ...page.coverMeta!,
+                        position: e.target.value as 'top' | 'center' | 'bottom',
+                      },
+                    })
+                  }
+                >
+                  <option value="top">Top</option>
+                  <option value="center">Center</option>
+                  <option value="bottom">Bottom</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="m-cover-color">Color</label>
+                <input
+                  id="m-cover-color"
+                  type="color"
+                  value={page.coverMeta.textColor}
+                  onChange={(e) =>
+                    onUpdatePageMeta({
+                      coverMeta: { ...page.coverMeta!, textColor: e.target.value },
+                    })
+                  }
+                  onBlur={() => onCommitHistory?.()}
+                  style={{ width: 38, height: 34, border: 'none', padding: 0, background: 'none' }}
+                />
+              </div>
             </div>
           </div>
         </>
@@ -95,6 +117,7 @@ export function MobileNarrationPanel({
                   backCoverMeta: { ...page.backCoverMeta!, blurb: e.target.value },
                 })
               }
+              onBlur={() => onCommitHistory?.()}
               rows={3}
             />
           </div>
@@ -109,11 +132,13 @@ export function MobileNarrationPanel({
                   backCoverMeta: { ...page.backCoverMeta!, authorCredit: e.target.value },
                 })
               }
+              onBlur={() => onCommitHistory?.()}
             />
           </div>
           <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
             <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13, fontWeight: 600 }}>
               <input
+                id="m-back-end-toggle"
                 type="checkbox"
                 checked={page.backCoverMeta.showTheEndStamp}
                 onChange={(e) =>
@@ -135,6 +160,21 @@ export function MobileNarrationPanel({
                 }
               />
               Barcode
+            </label>
+            <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13, fontWeight: 600 }}>
+              <input
+                id="m-back-color"
+                type="color"
+                value={page.backCoverMeta.textColor}
+                onChange={(e) =>
+                  onUpdatePageMeta({
+                    backCoverMeta: { ...page.backCoverMeta!, textColor: e.target.value },
+                  })
+                }
+                onBlur={() => onCommitHistory?.()}
+                style={{ width: 32, height: 28, border: 'none', padding: 0, background: 'none' }}
+              />
+              Color
             </label>
           </div>
         </>
@@ -163,6 +203,7 @@ export function MobileNarrationPanel({
                 placeholder="Speaker name (e.g., Captain Maya)"
                 value={page.speakerName || ''}
                 onChange={(e) => onUpdatePageMeta({ speakerName: e.target.value })}
+                onBlur={() => onCommitHistory?.()}
               />
             </div>
           )}
@@ -173,6 +214,7 @@ export function MobileNarrationPanel({
             placeholder="Write the words for this page..."
             value={page.narration}
             onChange={(e) => onUpdatePageMeta({ narration: e.target.value })}
+            onBlur={() => onCommitHistory?.()}
             style={{
               fontFamily: config.narrationFont,
               fontSize: config.narrationSizeClass === 'large' ? 17 : 15,

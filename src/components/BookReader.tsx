@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import type { StoryBook } from '../types/storybook';
 import { BOOK_TYPES } from '../data/bookTypes';
-import { PageRenderer } from './PageRenderer';
+import { PageRenderer, getPageDisplayLabel, getStoryPageNumber } from './PageRenderer';
 
 interface BookReaderProps {
   book: StoryBook;
@@ -35,7 +35,8 @@ export function BookReader({
   const [activeWordIdx, setActiveWordIdx] = useState<number | null>(null);
   const fallbackTimerRef = useRef<number | null>(null);
 
-  const page = book.pages[pageIdx];
+  const safePageIdx = Math.max(0, Math.min(book.pages.length - 1, pageIdx));
+  const page = book.pages[safePageIdx];
   const typeConfig = BOOK_TYPES[book.bookType];
 
   const readableText = useMemo(() => {
@@ -198,12 +199,7 @@ export function BookReader({
   const showNarrationBand =
     page.role === 'story' && book.bookType !== 'visual-novel';
 
-  const pageLabel =
-    page.role === 'front-cover'
-      ? 'Front Cover'
-      : page.role === 'back-cover'
-        ? 'Back Cover'
-        : `Page ${pageIdx} of ${book.pages.length - 2}`;
+  const pageLabel = getPageDisplayLabel(book.pages, safePageIdx, { includeTotal: true });
 
   return (
     <div className={`reader-shell ${isMobile ? 'is-mobile' : ''}`}>
@@ -280,7 +276,7 @@ export function BookReader({
                     </span>
                   )}
                 </p>
-                <span className="reader-page-num">{pageIdx}</span>
+                <span className="reader-page-num">{getStoryPageNumber(book.pages, safePageIdx)}</span>
               </div>
             )}
           </div>
@@ -352,13 +348,7 @@ export function BookReader({
                   setDirection(i >= pageIdx ? 'next' : 'prev');
                   setPageIdx(i);
                 }}
-                title={
-                  p.role === 'front-cover'
-                    ? 'Front Cover'
-                    : p.role === 'back-cover'
-                      ? 'Back Cover'
-                      : `Page ${i}`
-                }
+                title={getPageDisplayLabel(book.pages, i)}
               />
             ))}
           </div>
