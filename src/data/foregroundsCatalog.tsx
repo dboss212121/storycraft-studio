@@ -291,6 +291,50 @@ export const FOREGROUND_OVERLAYS: ForegroundOverlay[] = [
       </svg>
     ),
   },
+  {
+    id: 'pixel-rpg-frame',
+    name: '8-Bit RPG Quest Frame',
+    tags: ['pixel', '8-bit', 'rpg', 'retro', 'frame', 'border', 'arcade'],
+    render: () => (
+      <svg viewBox="0 0 160 120" preserveAspectRatio="none" shapeRendering="crispEdges" className="scene-svg">
+        <rect x="0" y="0" width="160" height="4" fill="#0F172A" />
+        <rect x="0" y="116" width="160" height="4" fill="#0F172A" />
+        <rect x="0" y="0" width="4" height="120" fill="#0F172A" />
+        <rect x="156" y="0" width="4" height="120" fill="#0F172A" />
+        <rect x="3" y="3" width="154" height="2" fill="#FFFFFF" />
+        <rect x="3" y="115" width="154" height="2" fill="#FFFFFF" />
+        <rect x="3" y="3" width="2" height="114" fill="#FFFFFF" />
+        <rect x="155" y="3" width="2" height="114" fill="#FFFFFF" />
+        {/* Corner pixel gems */}
+        <g fill="#FACC15">
+          <rect x="2" y="2" width="4" height="4" />
+          <rect x="154" y="2" width="4" height="4" />
+          <rect x="2" y="114" width="4" height="4" />
+          <rect x="154" y="114" width="4" height="4" />
+        </g>
+      </svg>
+    ),
+  },
+  {
+    id: 'pixel-crt-scanlines',
+    name: 'Retro Arcade Scanlines',
+    tags: ['pixel', '8-bit', 'crt', 'scanlines', 'retro', 'arcade', 'screen'],
+    render: () => (
+      <svg viewBox="0 0 160 120" preserveAspectRatio="none" shapeRendering="crispEdges" className="scene-svg">
+        <g fill="#020617" opacity="0.16">
+          {Array.from({ length: 30 }).map((_, i) => (
+            <rect key={i} x="0" y={i * 4} width="160" height="1" />
+          ))}
+        </g>
+        <g fill="#22D3EE" opacity="0.7">
+          <rect x="4" y="4" width="10" height="2" /><rect x="4" y="4" width="2" height="10" />
+          <rect x="146" y="4" width="10" height="2" /><rect x="154" y="4" width="2" height="10" />
+          <rect x="4" y="114" width="10" height="2" /><rect x="4" y="106" width="2" height="10" />
+          <rect x="146" y="114" width="10" height="2" /><rect x="154" y="106" width="2" height="10" />
+        </g>
+      </svg>
+    ),
+  },
 ];
 
 export const FOREGROUND_OVERLAY_MAP: Record<string, ForegroundOverlay> = Object.fromEntries(

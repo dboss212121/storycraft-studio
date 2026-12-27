@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
+import { PIXEL_BACKGROUND_SCENES } from './pixelBackgrounds';
 
 export interface BackgroundScene {
   id: string;
   name: string;
-  category: 'nature' | 'city' | 'indoor' | 'fantasy' | 'paper';
+  category: 'nature' | 'city' | 'indoor' | 'fantasy' | 'paper' | 'pixel';
   tags: string[];
   /** Simple helper CSS gradient used for tiny chips when needed */
   previewBg: string;
@@ -893,6 +894,7 @@ export const BACKGROUND_SCENES: BackgroundScene[] = [
       </svg>
     ),
   },
+  ...PIXEL_BACKGROUND_SCENES,
 ];
 
 export const BACKGROUND_SCENE_MAP: Record<string, BackgroundScene> = Object.fromEntries(

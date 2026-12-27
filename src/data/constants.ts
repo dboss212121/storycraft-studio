@@ -55,6 +55,8 @@ export const STORY_FONTS: Array<{ id: string; label: string; css: string }> = [
   { id: 'bangers', label: 'Bangers (Comic)', css: "'Bangers', Impact, sans-serif" },
   { id: 'marker', label: 'Permanent Marker', css: "'Permanent Marker', cursive" },
   { id: 'jakarta', label: 'Plus Jakarta Sans', css: "'Plus Jakarta Sans', system-ui, sans-serif" },
+  { id: 'silkscreen', label: 'Silkscreen (8-Bit Pixel)', css: "'Silkscreen', 'Press Start 2P', monospace" },
+  { id: 'press-start', label: 'Press Start 2P (Arcade)', css: "'Press Start 2P', 'Silkscreen', monospace" },
 ];
 
 export interface ShapeDefinition {
@@ -128,4 +130,5 @@ export const WORDART_PRESETS: Array<{
   { id: 'woodblock', label: 'Woodblock', sampleText: 'SPLASH', fontFamily: "'Fredoka', system-ui, sans-serif", fillColor: '#10B981', strokeColor: '#064E3B', curveAmount: 0 },
   { id: 'chalk-banner', label: 'Chalk Ribbon', sampleText: 'CHAPTER 1', fontFamily: "'Permanent Marker', cursive", fillColor: '#FFFDF9', strokeColor: '#2A211B', curveAmount: 0 },
   { id: 'bold-outline', label: 'Bold Outline', sampleText: 'WHOA!', fontFamily: "'Fredoka', system-ui, sans-serif", fillColor: '#FB923C', strokeColor: '#FFFFFF', curveAmount: -14 },
+  { id: 'pixel-arcade', label: '8-Bit Arcade', sampleText: 'LEVEL UP!', fontFamily: "'Press Start 2P', monospace", fillColor: '#FACC15', strokeColor: '#1E1B4B', curveAmount: 0 },
 ];

@@ -249,7 +249,13 @@ export function BookReader({
             </div>
 
             {showNarrationBand && (
-              <div className="reader-narration-band" style={{ position: 'relative' }}>
+              <div
+                className={`reader-narration-band ${book.bookType === 'retro-rpg' ? 'retro-rpg' : ''}`}
+                style={{ position: 'relative' }}
+              >
+                {book.bookType === 'retro-rpg' && page.speakerName && (
+                  <span className="rpg-speaker-plate">{page.speakerName}</span>
+                )}
                 <p className={`reader-narration-text ${typeConfig.narrationStyle}`}>
                   {page.narration ? (
                     activeWordIdx !== null ? (
@@ -276,6 +282,9 @@ export function BookReader({
                     </span>
                   )}
                 </p>
+                {book.bookType === 'retro-rpg' && pageIdx < book.pages.length - 1 && (
+                  <span className="rpg-next-cursor" aria-hidden="true">▼</span>
+                )}
                 <span className="reader-page-num">{getStoryPageNumber(book.pages, safePageIdx)}</span>
               </div>
             )}

@@ -1,4 +1,4 @@
-import openmojiData from '../data/openmojiCatalog.json';
+import { ALL_STICKERS as STICKER_CATALOG } from '../data/stickerCatalog';
 import { BACKGROUND_SCENES } from '../data/backgroundsCatalog';
 import { BOOK_TYPES } from '../data/bookTypes';
 import { makeId } from './exportService';
@@ -12,8 +12,6 @@ import type {
   StoryPage,
   WordArtPreset,
 } from '../types/storybook';
-
-const STICKER_CATALOG = openmojiData as StickerCatalogEntry[];
 
 export type StoryArcId =
   | 'adventure'
@@ -75,6 +73,8 @@ export const SAMPLE_PROMPTS: string[] = [
   'A visual novel about a detective cat solving a mystery on a tropical beach',
   'A silly comic about a pirate penguin chasing pizza on a sailboat',
   'A rescue story with a fire engine and a puppy in the snowy mountains',
+  'An 8-bit RPG quest with a horned knight and blue wizard exploring a dungeon for treasure',
+  'A retro pixel adventure with a goblin and dragon at a lava volcano',
 ];
 
 export const HERO_CHIPS = ['fox', 'dinosaur', 'dragon', 'cat', 'puppy', 'robot', 'astronaut', 'unicorn', 'wizard', 'penguin'];
@@ -86,6 +86,13 @@ export const PROP_CHIPS = ['rocket', 'castle', 'treasure', 'cake', 'sailboat', '
  */
 const COMMON_TYPO_MAP: Record<string, string> = {
   // Book types & arcs
+  pixl: 'pixel',
+  pixle: 'pixel',
+  dungen: 'dungeon',
+  dungon: 'dungeon',
+  knite: 'knight',
+  gobln: 'goblin',
+  arcad: 'arcade',
   comik: 'comic',
   commic: 'comic',
   comix: 'comic',
@@ -567,12 +574,37 @@ export function getAutocompleteSuggestions(partialRaw: string, maxResults = 6): 
 const BOOK_META_WORDS = new Set([
   'comic', 'comics', 'picture', 'novel', 'visual', 'read', 'along', 'read-along',
   'adventure', 'rescue', 'mystery', 'bedtime', 'party', 'silly', 'funny', 'brave',
+  'pixel', '8-bit', '8bit', '16-bit', '16bit', 'rpg', 'retro', 'dungeon', 'arcade', 'quest',
 ]);
+
+const PIXEL_SCENE_MAP: Record<string, string> = {
+  'sunny-meadow': 'pixel-overworld',
+  'rainbow-hills': 'pixel-overworld',
+  'forest-clearing': 'pixel-forest',
+  'deep-woods': 'pixel-forest',
+  'enchanted-forest': 'pixel-forest',
+  'castle-courtyard': 'pixel-dungeon',
+  'starry-night': 'pixel-castle-night',
+  'outer-space': 'pixel-space-arcade',
+  'moon-surface': 'pixel-space-arcade',
+  'tropical-beach': 'pixel-ocean-quest',
+  'ocean-underwater': 'pixel-ocean-quest',
+  'pirate-deck': 'pixel-ocean-quest',
+  'snowy-mountain': 'pixel-snow-peaks',
+  'winter-forest': 'pixel-snow-peaks',
+  'city-skyline': 'pixel-cyber-city',
+  'city-street': 'pixel-cyber-city',
+  'cozy-bedroom': 'pixel-tavern',
+  'library': 'pixel-tavern',
+  'desert-dunes': 'pixel-desert-ruins',
+  'volcano-lava': 'pixel-lava-volcano',
+};
 
 function findStickerByToken(
   token: string,
   allowedCategories: StickerCategory[],
   excludeIds: Set<string>,
+  preferPixel = false,
 ): StickerCatalogEntry | null {
   const lower = token.toLowerCase();
   if (lower.length < 3 || STOP_WORDS.has(lower) || BOOK_META_WORDS.has(lower)) return null;
@@ -591,7 +623,7 @@ function findStickerByToken(
     else if (lower === 'puppy' && nameLower === 'dog') score = 44;
     else if (lower === 'kitty' && nameLower === 'cat') score = 44;
     else if (lower === 'bunny' && nameLower === 'rabbit') score = 44;
-    else if (lower === 'treasure' && (nameLower.includes('gem') || nameLower.includes('crown') || nameLower.includes('coin'))) score = 34;
+    else if (lower === 'treasure' && (nameLower.includes('chest') || nameLower.includes('gem') || nameLower.includes('crown') || nameLower.includes('coin'))) score = 36;
     else if (nameLower.startsWith(lower)) score = 26;
     else if (entry.tags.includes(lower)) score = 20;
     else continue;
@@ -600,6 +632,9 @@ function findStickerByToken(
     if (entry.category === 'animals') score += 6;
     if (entry.category === 'characters') score += 5;
     if (entry.category === 'vehicles' || entry.category === 'buildings') score += 4;
+    // Strongly prefer pixel sprites for retro-rpg books (or slightly vector otherwise)
+    if (preferPixel && entry.style === 'pixel') score += 28;
+    if (!preferPixel && entry.style === 'pixel') score -= 18;
     // Penalize emoji faces when user says hero words unless exact match
     if (entry.subcategory === 'Expressions' && score < 38) score -= 12;
 
@@ -691,7 +726,19 @@ export function analyzeStoryPrompt(
 
   // 1. Detect Book Type
   let detectedType: BookType | null = null;
-  if (tokenSet.has('comic') || tokenSet.has('superhero') || tokenSet.has('manga')) {
+  if (
+    tokenSet.has('pixel') ||
+    tokenSet.has('8-bit') ||
+    tokenSet.has('8bit') ||
+    tokenSet.has('16-bit') ||
+    tokenSet.has('16bit') ||
+    tokenSet.has('rpg') ||
+    tokenSet.has('retro') ||
+    tokenSet.has('dungeon') ||
+    tokenSet.has('arcade')
+  ) {
+    detectedType = 'retro-rpg';
+  } else if (tokenSet.has('comic') || tokenSet.has('superhero') || tokenSet.has('manga')) {
     detectedType = 'comic-book';
   } else if (
     normalizedText.includes('visual novel') ||
@@ -711,6 +758,7 @@ export function analyzeStoryPrompt(
   }
 
   const bookType: BookType = overrides?.bookType ?? detectedType ?? 'picture-book';
+  const isRetroRpg = bookType === 'retro-rpg';
 
   // 2. Detect Interior Page Count
   let detectedPages: number | null = null;
@@ -747,8 +795,8 @@ export function analyzeStoryPrompt(
       bestScene = { sceneId: sc.sceneId, fgId: sc.fgId, score };
     }
   }
-  const matchedScene = Boolean(bestScene);
-  const primaryScene =
+  const matchedScene = Boolean(bestScene) || (isRetroRpg && (tokenSet.has('dungeon') || tokenSet.has('volcano') || tokenSet.has('lava')));
+  let primaryScene =
     bestScene?.sceneId ??
     (arc === 'bedtime'
       ? 'starry-night'
@@ -756,12 +804,31 @@ export function analyzeStoryPrompt(
         ? 'city-skyline'
         : bookType === 'visual-novel'
           ? 'starry-night'
-          : 'sunny-meadow');
+          : isRetroRpg
+            ? 'pixel-overworld'
+            : 'sunny-meadow');
+
+  if (isRetroRpg) {
+    if (tokenSet.has('volcano') || tokenSet.has('lava') || tokenSet.has('fire')) {
+      primaryScene = 'pixel-lava-volcano';
+    } else if (tokenSet.has('dungeon')) {
+      primaryScene = 'pixel-dungeon';
+    } else if (PIXEL_SCENE_MAP[primaryScene]) {
+      primaryScene = PIXEL_SCENE_MAP[primaryScene];
+    } else if (!primaryScene.startsWith('pixel-')) {
+      primaryScene = 'pixel-overworld';
+    }
+  }
+
   const foregroundId =
     bookType === 'comic-book'
       ? null
-      : (bestScene?.fgId ?? (arc === 'bedtime' ? 'magic-sparkles' : 'storybook-frame'));
-  const scenes = SCENE_PROGRESSION[primaryScene] ?? [primaryScene, 'sunny-meadow', 'rainbow-hills', 'starry-night'];
+      : isRetroRpg
+        ? 'pixel-rpg-frame'
+        : (bestScene?.fgId ?? (arc === 'bedtime' ? 'magic-sparkles' : 'storybook-frame'));
+  const scenes = isRetroRpg
+    ? Array.from(new Set([primaryScene, 'pixel-overworld', 'pixel-dungeon', 'pixel-castle-night']))
+    : (SCENE_PROGRESSION[primaryScene] ?? [primaryScene, 'sunny-meadow', 'rainbow-hills', 'starry-night']);
 
   // 5. Match Cast (Hero + Sidekick) & Props (Vehicles / Buildings / Items)
   const usedIds = new Set<string>();
@@ -773,6 +840,7 @@ export function analyzeStoryPrompt(
       tok,
       ['animals', 'characters', 'vehicles', 'buildings', 'items', 'nature'],
       usedIds,
+      isRetroRpg,
     );
     if (!hit) continue;
     const isCast = hit.category === 'animals' || hit.category === 'characters';
@@ -786,7 +854,13 @@ export function analyzeStoryPrompt(
   }
 
   const matchedHero = castMatches.length > 0;
-  const hero = castMatches[0] ?? (bookType === 'comic-book' ? defaultStickerByName('Astronaut') : defaultStickerByName('Fox'));
+  const hero =
+    castMatches[0] ??
+    (isRetroRpg
+      ? defaultStickerByName('8-Bit Horned Knight')
+      : bookType === 'comic-book'
+        ? defaultStickerByName('Astronaut')
+        : defaultStickerByName('Fox'));
   if (!usedIds.has(hero.id)) usedIds.add(hero.id);
 
   const sidekick = castMatches[1] ?? null;
@@ -794,7 +868,9 @@ export function analyzeStoryPrompt(
 
   const matchedProp = propMatches.length > 0;
   if (propMatches.length === 0) {
-    if (arc === 'celebration') {
+    if (isRetroRpg) {
+      propMatches.push(defaultStickerByName('8-Bit Treasure Chest'));
+    } else if (arc === 'celebration') {
       propMatches.push(defaultStickerByName('Birthday Cake'));
     } else if (arc === 'rescue') {
       propMatches.push(defaultStickerByName('Fire Engine'));
@@ -836,6 +912,7 @@ export function analyzeStoryPrompt(
     'read-along': 'ra',
     'visual-novel': 'vn',
     'comic-book': 'cb',
+    'retro-rpg': 'rp',
   };
   const castCodes = [hero.name, ...(sidekick ? [sidekick.name] : []), ...propMatches.slice(0, 2).map((p) => p.name)]
     .map((n) => n.toLowerCase().replace(/\s+/g, '-'))
@@ -938,6 +1015,7 @@ function makeWordArtItem(text: string, preset: WordArtPreset, x: number, y: numb
     woodblock: { font: "'Fredoka', system-ui, sans-serif", fill: '#10B981', stroke: '#064E3B', curve: 0 },
     'chalk-banner': { font: "'Permanent Marker', cursive", fill: '#FFFDF9', stroke: '#2A211B', curve: 0 },
     'bold-outline': { font: "'Fredoka', system-ui, sans-serif", fill: '#FB923C', stroke: '#FFFFFF', curve: -12 },
+    'pixel-arcade': { font: "'Press Start 2P', monospace", fill: '#FACC15', stroke: '#1E1B4B', curve: 0 },
   };
   const cfg = palette[preset];
   return {
@@ -1145,8 +1223,11 @@ function getArcBeats(bp: StoryBlueprint): Array<{ narration: string; bubble: str
 export function buildStoryBookFromBlueprint(bp: StoryBlueprint): StoryBook {
   const now = new Date().toISOString();
   const coverScene = bp.scenes[0] || 'sunny-meadow';
-  const coverIsDark = DARK_SCENES.has(coverScene);
-  const coverTextColor = coverIsDark ? '#FEF9C3' : '#2A211B';
+  const isRetroRpg = bp.bookType === 'retro-rpg';
+  const coverIsDark =
+    DARK_SCENES.has(coverScene) ||
+    ['pixel-dungeon', 'pixel-castle-night', 'pixel-lava-volcano', 'pixel-space-arcade', 'pixel-cyber-city', 'pixel-forest', 'pixel-tavern'].includes(coverScene);
+  const coverTextColor = coverIsDark || isRetroRpg ? '#FEF9C3' : '#2A211B';
   const typeCfg = BOOK_TYPES[bp.bookType];
   const beats = getArcBeats(bp);
 
@@ -1154,7 +1235,7 @@ export function buildStoryBookFromBlueprint(bp: StoryBlueprint): StoryBook {
 
   const coverItems: CanvasItem[] = [
     makeStickerItem(bp.hero, bp.sidekick ? 34 : 44, 65, bp.bookType === 'visual-novel' ? 24 : 27, {
-      rotation: -3,
+      rotation: isRetroRpg ? 0 : -3,
       zIndex: 2,
     }),
   ];
@@ -1162,7 +1243,7 @@ export function buildStoryBookFromBlueprint(bp: StoryBlueprint): StoryBook {
     coverItems.push(
       makeStickerItem(bp.sidekick, 66, 67, bp.bookType === 'visual-novel' ? 22 : 24, {
         flipX: true,
-        rotation: 4,
+        rotation: isRetroRpg ? 0 : 4,
         zIndex: 3,
       }),
     );
@@ -1180,7 +1261,12 @@ export function buildStoryBookFromBlueprint(bp: StoryBlueprint): StoryBook {
     id: makeId('cover'),
     role: 'front-cover',
     background: { type: 'scene', sceneId: coverScene },
-    foregroundId: bp.bookType === 'comic-book' ? 'comic-border' : 'storybook-frame',
+    foregroundId:
+      bp.bookType === 'comic-book'
+        ? 'comic-border'
+        : isRetroRpg
+          ? 'pixel-rpg-frame'
+          : 'storybook-frame',
     foregroundOpacity: 0.95,
     items: coverItems,
     narration: '',
@@ -1247,8 +1333,8 @@ export function buildStoryBookFromBlueprint(bp: StoryBlueprint): StoryBook {
     if (isClimax || bp.bookType === 'comic-book') {
       items.push(
         makeWordArtItem(
-          beat.wordArt,
-          beat.wordArtPreset,
+          isRetroRpg ? 'LEVEL UP!' : beat.wordArt,
+          isRetroRpg ? 'pixel-arcade' : beat.wordArtPreset,
           isHeroTop ? 38 : 50,
           isHeroBottom ? 58 : 22,
         ),
@@ -1284,15 +1370,23 @@ export function buildStoryBookFromBlueprint(bp: StoryBlueprint): StoryBook {
       foregroundOpacity: 0.9,
       items,
       narration: beat.narration,
-      speakerName: bp.bookType === 'visual-novel' ? bp.hero.name : undefined,
+      speakerName: bp.bookType === 'visual-novel' || isRetroRpg ? bp.hero.name : undefined,
     };
   });
 
   const back: StoryPage = {
     id: makeId('back'),
     role: 'back-cover',
-    background: { type: 'scene', sceneId: coverIsDark ? coverScene : 'warm-paper' },
-    foregroundId: bp.bookType === 'comic-book' ? 'comic-border' : 'storybook-frame',
+    background: {
+      type: 'scene',
+      sceneId: isRetroRpg ? 'pixel-castle-night' : coverIsDark ? coverScene : 'warm-paper',
+    },
+    foregroundId:
+      bp.bookType === 'comic-book'
+        ? 'comic-border'
+        : isRetroRpg
+          ? 'pixel-rpg-frame'
+          : 'storybook-frame',
     foregroundOpacity: 0.95,
     items: [makeStickerItem(bp.hero, 50, 24, 17, { zIndex: 2 })],
     narration: '',
@@ -1303,7 +1397,7 @@ export function buildStoryBookFromBlueprint(bp: StoryBlueprint): StoryBook {
       authorCredit: `By ${bp.author}`,
       showTheEndStamp: true,
       showBarcode: true,
-      textColor: coverIsDark ? '#FEF9C3' : '#2A211B',
+      textColor: coverIsDark || isRetroRpg ? '#FEF9C3' : '#2A211B',
     },
   };
 

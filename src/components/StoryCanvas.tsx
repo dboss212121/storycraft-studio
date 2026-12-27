@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Brush,
   Copy,
+  Dices,
   FlipHorizontal2,
   Image as ImageIcon,
   Minus,
@@ -19,6 +20,8 @@ import {
 } from '../types/storybook';
 import { BOOK_TYPES, getComicLayout } from '../data/bookTypes';
 import { BACKGROUND_SCENE_MAP } from '../data/backgroundsCatalog';
+import { getStickerColors } from '../services/stickerCache';
+import { generateRandomColorOverrides } from '../services/svgColorUtils';
 import {
   PageRenderer,
   getItemDisplayName,
@@ -776,6 +779,27 @@ export function StoryCanvas({
                       }}
                       onPointerDown={(e) => e.stopPropagation()}
                     >
+                      {selectedItem.kind === 'sticker' && !selectedItem.isCustomUpload && (
+                        <button
+                          type="button"
+                          id="quickbar-randomize-colors"
+                          className="quickbar-btn"
+                          title="Randomize colors!"
+                          aria-label="Randomize colors"
+                          onClick={() => {
+                            const colors = getStickerColors(selectedItem.src);
+                            if (colors.length > 0) {
+                              onUpdateItem(
+                                selectedItem.id,
+                                { colorOverrides: generateRandomColorOverrides(colors) },
+                                true,
+                              );
+                            }
+                          }}
+                        >
+                          <Dices size={13} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="quickbar-btn"
@@ -821,6 +845,28 @@ export function StoryCanvas({
             <div className="mobile-qs-top">
               <span className="mobile-qs-name">{getItemDisplayName(selectedItem)}</span>
               <div className="mobile-qs-actions">
+                {selectedItem.kind === 'sticker' && !selectedItem.isCustomUpload && (
+                  <button
+                    type="button"
+                    id="mobile-qs-randomize-btn"
+                    className="btn btn-sm btn-icon"
+                    style={{ width: 28, height: 28 }}
+                    title="Randomize colors!"
+                    aria-label="Randomize colors"
+                    onClick={() => {
+                      const colors = getStickerColors(selectedItem.src);
+                      if (colors.length > 0) {
+                        onUpdateItem(
+                          selectedItem.id,
+                          { colorOverrides: generateRandomColorOverrides(colors) },
+                          true,
+                        );
+                      }
+                    }}
+                  >
+                    <Dices size={13} />
+                  </button>
+                )}
                 {onOpenMobileInspector && (
                   <button
                     type="button"
@@ -1140,22 +1186,28 @@ export function StoryCanvas({
                 <label htmlFor="page-narration-input">
                   {bookType === 'visual-novel'
                     ? 'Scene Dialogue (overlays art in Reader)'
-                    : bookType === 'comic-book'
-                      ? 'Comic Caption Bar'
-                      : bookType === 'read-along'
-                        ? 'Read-Along Story Text'
-                        : 'Page Narration'}
+                    : bookType === 'retro-rpg'
+                      ? 'RPG Quest Dialogue'
+                      : bookType === 'comic-book'
+                        ? 'Comic Caption Bar'
+                        : bookType === 'read-along'
+                          ? 'Read-Along Story Text'
+                          : 'Page Narration'}
                 </label>
                 <span style={{ fontSize: 11.5, color: 'var(--text-faint)', fontWeight: 600 }}>
                   {page.narration.length} chars
                 </span>
               </div>
 
-              {bookType === 'visual-novel' && (
+              {(bookType === 'visual-novel' || bookType === 'retro-rpg') && (
                 <div className="field" style={{ marginBottom: 8, maxWidth: 260 }}>
                   <input
                     type="text"
-                    placeholder="Speaker name (e.g., Captain Maya)"
+                    placeholder={
+                      bookType === 'retro-rpg'
+                        ? 'Speaker name (e.g., Sir Pixel)'
+                        : 'Speaker name (e.g., Captain Maya)'
+                    }
                     value={page.speakerName || ''}
                     onChange={(e) => onUpdatePageMeta({ speakerName: e.target.value })}
                     onBlur={() => onCommitHistory()}

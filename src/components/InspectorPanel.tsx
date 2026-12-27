@@ -5,6 +5,7 @@ import {
   ArrowUp,
   ArrowUpToLine,
   Copy,
+  Dices,
   FlipHorizontal2,
   FlipVertical2,
   Image as ImageIcon,
@@ -41,6 +42,7 @@ import {
   subscribeStickerBundle,
 } from '../services/stickerCache';
 import {
+  generateRandomColorOverrides,
   getSceneColors,
   hasActiveColorOverrides,
   normalizeToHex6,
@@ -74,6 +76,8 @@ interface ColorRemapGridProps {
   onChangeColor: (originalHex: string, newHex: string) => void;
   onResetColor: (originalHex: string) => void;
   onResetAll: () => void;
+  onRandomize?: () => void;
+  randomizeBtnId?: string;
   onCommitHistory?: () => void;
   idPrefix: string;
 }
@@ -84,6 +88,8 @@ function ColorRemapGrid({
   onChangeColor,
   onResetColor,
   onResetAll,
+  onRandomize,
+  randomizeBtnId,
   onCommitHistory,
   idPrefix,
 }: ColorRemapGridProps) {
@@ -134,15 +140,33 @@ function ColorRemapGrid({
           );
         })}
       </div>
-      {hasAny && (
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={onResetAll}
-        >
-          <RotateCcw size={12} />
-          Reset All Colors
-        </button>
+      {(onRandomize || hasAny) && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {onRandomize && (
+            <button
+              type="button"
+              id={randomizeBtnId}
+              className="btn btn-sm btn-secondary"
+              style={{ flex: 1 }}
+              onClick={onRandomize}
+              title="Randomize all colors for fun wacky combos!"
+            >
+              <Dices size={13} />
+              Randomize
+            </button>
+          )}
+          {hasAny && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ flex: onRandomize ? 1 : undefined }}
+              onClick={onResetAll}
+            >
+              <RotateCcw size={12} />
+              Reset
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -360,6 +384,14 @@ export function InspectorPanel({
                       onResetAll={() =>
                         onUpdateItem(selectedItem.id, { colorOverrides: {} }, true)
                       }
+                      onRandomize={() =>
+                        onUpdateItem(
+                          selectedItem.id,
+                          { colorOverrides: generateRandomColorOverrides(stickerColors) },
+                          true,
+                        )
+                      }
+                      randomizeBtnId="btn-randomize-sticker-colors"
                       onCommitHistory={onCommitHistory}
                       idPrefix="stk-clr"
                     />
@@ -1058,6 +1090,14 @@ export function InspectorPanel({
                           comicLayout ? effectivePanelIdx : undefined,
                         )
                       }
+                      onRandomize={() => {
+                        onUpdateBackground(
+                          { ...activeBg, colorOverrides: generateRandomColorOverrides(sceneColors) },
+                          comicLayout ? effectivePanelIdx : undefined,
+                        );
+                        onCommitHistory?.();
+                      }}
+                      randomizeBtnId="btn-randomize-bg-colors"
                       onCommitHistory={onCommitHistory}
                       idPrefix="bg-clr"
                     />

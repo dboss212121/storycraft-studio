@@ -79,15 +79,23 @@ function createBlankBook(opts: {
     id: makeId('cover'),
     role: 'front-cover',
     background: { type: 'scene', sceneId: cfg.defaultBgId },
-    foregroundId: opts.bookType === 'comic-book' ? 'comic-border' : 'storybook-frame',
+    foregroundId:
+      opts.bookType === 'comic-book'
+        ? 'comic-border'
+        : opts.bookType === 'retro-rpg'
+          ? 'pixel-rpg-frame'
+          : 'storybook-frame',
     foregroundOpacity: 0.95,
     items: [],
     narration: '',
     coverMeta: {
       title: opts.title,
-      subtitle: 'An original story',
+      subtitle: opts.bookType === 'retro-rpg' ? 'An 8-bit quest!' : 'An original story',
       author: opts.author,
-      textColor: opts.bookType === 'visual-novel' ? '#FFFDF8' : '#2A211B',
+      textColor:
+        opts.bookType === 'visual-novel' || opts.bookType === 'retro-rpg'
+          ? '#FFFDF8'
+          : '#2A211B',
       position: 'top',
       showBadge: true,
     },
@@ -98,27 +106,39 @@ function createBlankBook(opts: {
     role: 'story',
     background: { type: 'scene', sceneId: cfg.defaultBgId },
     ...(opts.bookType === 'comic-book' ? { panelLayout: 'split-v' as ComicPanelLayout } : {}),
-    foregroundId: null,
+    foregroundId: opts.bookType === 'retro-rpg' ? 'pixel-rpg-frame' : null,
     foregroundOpacity: 1,
     items: [],
     narration: '',
-    speakerName: opts.bookType === 'visual-novel' ? '' : undefined,
+    speakerName:
+      opts.bookType === 'visual-novel' || opts.bookType === 'retro-rpg' ? '' : undefined,
   }));
 
   const back: StoryPage = {
     id: makeId('back'),
     role: 'back-cover',
-    background: { type: 'scene', sceneId: 'warm-paper' },
-    foregroundId: opts.bookType === 'comic-book' ? 'comic-border' : 'storybook-frame',
+    background: {
+      type: 'scene',
+      sceneId: opts.bookType === 'retro-rpg' ? 'pixel-castle-night' : 'warm-paper',
+    },
+    foregroundId:
+      opts.bookType === 'comic-book'
+        ? 'comic-border'
+        : opts.bookType === 'retro-rpg'
+          ? 'pixel-rpg-frame'
+          : 'storybook-frame',
     foregroundOpacity: 0.95,
     items: [],
     narration: '',
     backCoverMeta: {
-      blurb: 'Thanks for reading this story!',
+      blurb:
+        opts.bookType === 'retro-rpg'
+          ? 'QUEST COMPLETE! Thanks for playing this pixel adventure!'
+          : 'Thanks for reading this story!',
       authorCredit: `By ${opts.author}`,
       showTheEndStamp: true,
       showBarcode: true,
-      textColor: '#2A211B',
+      textColor: opts.bookType === 'retro-rpg' ? '#FFFDF8' : '#2A211B',
     },
   };
 
@@ -733,10 +753,14 @@ export default function App() {
       ...(activeBook.bookType === 'comic-book'
         ? { panelLayout: 'split-v' as ComicPanelLayout }
         : {}),
-      foregroundId: null,
+      foregroundId: activeBook.bookType === 'retro-rpg' ? 'pixel-rpg-frame' : null,
       foregroundOpacity: 1,
       items: [],
       narration: '',
+      speakerName:
+        activeBook.bookType === 'visual-novel' || activeBook.bookType === 'retro-rpg'
+          ? ''
+          : undefined,
     };
     mutateActiveBook((book) => {
       const hasBackCover = book.pages[book.pages.length - 1]?.role === 'back-cover';
@@ -762,15 +786,23 @@ export default function App() {
             id: makeId('cover'),
             role: 'front-cover',
             background: { type: 'scene', sceneId: cfg.defaultBgId },
-            foregroundId: activeBook.bookType === 'comic-book' ? 'comic-border' : 'storybook-frame',
+            foregroundId:
+              activeBook.bookType === 'comic-book'
+                ? 'comic-border'
+                : activeBook.bookType === 'retro-rpg'
+                  ? 'pixel-rpg-frame'
+                  : 'storybook-frame',
             foregroundOpacity: 0.95,
             items: [],
             narration: '',
             coverMeta: {
               title: activeBook.title,
-              subtitle: 'An original story',
+              subtitle: activeBook.bookType === 'retro-rpg' ? 'An 8-bit quest!' : 'An original story',
               author: activeBook.author,
-              textColor: activeBook.bookType === 'visual-novel' ? '#FFFDF8' : '#2A211B',
+              textColor:
+                activeBook.bookType === 'visual-novel' || activeBook.bookType === 'retro-rpg'
+                  ? '#FFFDF8'
+                  : '#2A211B',
               position: 'top',
               showBadge: true,
             },
@@ -778,17 +810,28 @@ export default function App() {
         : {
             id: makeId('back'),
             role: 'back-cover',
-            background: { type: 'scene', sceneId: 'warm-paper' },
-            foregroundId: activeBook.bookType === 'comic-book' ? 'comic-border' : 'storybook-frame',
+            background: {
+              type: 'scene',
+              sceneId: activeBook.bookType === 'retro-rpg' ? 'pixel-castle-night' : 'warm-paper',
+            },
+            foregroundId:
+              activeBook.bookType === 'comic-book'
+                ? 'comic-border'
+                : activeBook.bookType === 'retro-rpg'
+                  ? 'pixel-rpg-frame'
+                  : 'storybook-frame',
             foregroundOpacity: 0.95,
             items: [],
             narration: '',
             backCoverMeta: {
-              blurb: 'Thanks for reading this story!',
+              blurb:
+                activeBook.bookType === 'retro-rpg'
+                  ? 'QUEST COMPLETE! Thanks for playing this pixel adventure!'
+                  : 'Thanks for reading this story!',
               authorCredit: `By ${activeBook.author}`,
               showTheEndStamp: true,
               showBarcode: true,
-              textColor: '#2A211B',
+              textColor: activeBook.bookType === 'retro-rpg' ? '#FFFDF8' : '#2A211B',
             },
           };
     mutateActiveBook((book) => ({

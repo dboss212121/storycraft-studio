@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   BookOpen,
   FilePlus2,
+  Gamepad2,
   LayoutGrid,
   MonitorPlay,
   Shuffle,
@@ -42,6 +43,7 @@ const ICONS: Record<BookType, typeof BookOpen> = {
   'read-along': Sparkles,
   'visual-novel': MonitorPlay,
   'comic-book': LayoutGrid,
+  'retro-rpg': Gamepad2,
 };
 
 export function NewBookModal({

@@ -4,7 +4,8 @@ export type BookType =
   | 'picture-book'
   | 'read-along'
   | 'visual-novel'
-  | 'comic-book';
+  | 'comic-book'
+  | 'retro-rpg';
 
 export type ComicPanelLayout =
   | 'single'
@@ -36,6 +37,7 @@ export interface StickerCatalogEntry {
   category: StickerCategory;
   subcategory: string;
   tags: string[];
+  style?: 'vector' | 'pixel';
   src: string;
 }
 
@@ -151,7 +153,8 @@ export type WordArtPreset =
   | 'neon-glow'
   | 'woodblock'
   | 'chalk-banner'
-  | 'bold-outline';
+  | 'bold-outline'
+  | 'pixel-arcade';
 
 export interface WordArtItem extends CanvasItemBase {
   kind: 'wordart';

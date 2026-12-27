@@ -2797,3 +2797,58 @@ button {
 .mobile-bg-quick-bar .mobile-qs-top {
   gap: 6px;
 }
+
+/* Retro 8-Bit RPG Reader Dialogue Box */
+.virtual-book.retro-rpg {
+  background: #0f172a;
+  border: 3px solid #e2e8f0;
+  box-shadow: 0 0 0 4px #0f172a, var(--shadow-book);
+}
+
+.reader-narration-band.retro-rpg {
+  background: #0f172a;
+  color: #f8fafc;
+  border-top: 4px double #f8fafc;
+  padding: 18px 24px 22px;
+}
+
+.rpg-speaker-plate {
+  display: inline-block;
+  margin-bottom: 6px;
+  padding: 2px 10px;
+  background: #1e293b;
+  border: 2px solid #facc15;
+  color: #facc15;
+  font-family: 'Silkscreen', 'Press Start 2P', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.reader-narration-text.retro-rpg {
+  font-family: 'Silkscreen', 'Press Start 2P', monospace;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #f8fafc;
+  letter-spacing: 0.02em;
+}
+
+.reader-narration-band.retro-rpg .reader-page-num {
+  color: #94a3b8;
+  font-family: 'Silkscreen', monospace;
+  font-size: 11px;
+}
+
+@keyframes rpgBlink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0.25; }
+}
+
+.rpg-next-cursor {
+  position: absolute;
+  right: 18px;
+  bottom: 10px;
+  color: #facc15;
+  font-size: 12px;
+  animation: rpgBlink 0.9s steps(1) infinite;
+}

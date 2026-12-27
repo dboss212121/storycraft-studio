@@ -186,21 +186,27 @@ export function MobileNarrationPanel({
             <label htmlFor="mobile-page-narration">
               {bookType === 'visual-novel'
                 ? 'Scene Dialogue'
-                : bookType === 'comic-book'
-                  ? 'Comic Caption Bar'
-                  : bookType === 'read-along'
-                    ? 'Read-Along Story Text'
-                    : 'Page Narration'}
+                : bookType === 'retro-rpg'
+                  ? 'RPG Quest Dialogue'
+                  : bookType === 'comic-book'
+                    ? 'Comic Caption Bar'
+                    : bookType === 'read-along'
+                      ? 'Read-Along Story Text'
+                      : 'Page Narration'}
             </label>
             <span style={{ fontSize: 11.5, color: 'var(--text-faint)', fontWeight: 600 }}>
               {page.narration.length} chars
             </span>
           </div>
-          {bookType === 'visual-novel' && (
+          {(bookType === 'visual-novel' || bookType === 'retro-rpg') && (
             <div className="field">
               <input
                 type="text"
-                placeholder="Speaker name (e.g., Captain Maya)"
+                placeholder={
+                  bookType === 'retro-rpg'
+                    ? 'Speaker name (e.g., Sir Pixel)'
+                    : 'Speaker name (e.g., Captain Maya)'
+                }
                 value={page.speakerName || ''}
                 onChange={(e) => onUpdatePageMeta({ speakerName: e.target.value })}
                 onBlur={() => onCommitHistory?.()}

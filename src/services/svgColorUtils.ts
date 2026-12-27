@@ -173,3 +173,75 @@ export function hasActiveColorOverrides(overrides?: Record<string, string>): boo
     return Boolean(o && n && o !== n);
   });
 }
+
+const WACKY_COLOR_POOL: string[] = [
+  '#EF4444', '#F43F5E', '#FB7185', '#EC4899', '#D946EF', '#A855F7',
+  '#7C3AED', '#6366F1', '#3B82F6', '#0EA5E9', '#06B6D4', '#22D3EE',
+  '#14B8A6', '#10B981', '#22C55E', '#84CC16', '#A3E635', '#FACC15',
+  '#FBBF24', '#F59E0B', '#F97316', '#EA580C', '#FF6B6B', '#4ECDC4',
+  '#FFE66D', '#FF9F1C', '#2EC4B6', '#38BDF8', '#C084FC', '#FDE047',
+  '#1E293B', '#FEF3C7',
+];
+
+function randomBrightHex(): string {
+  const h = Math.floor(Math.random() * 360);
+  const s = 68 + Math.floor(Math.random() * 28);
+  const l = 38 + Math.floor(Math.random() * 34);
+  const c = (1 - Math.abs((2 * l) / 100 - 1)) * (s / 100);
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l / 100 - c / 2;
+  let r = 0, g = 0, b = 0;
+  if (h < 60) { r = c; g = x; }
+  else if (h < 120) { r = x; g = c; }
+  else if (h < 180) { g = c; b = x; }
+  else if (h < 240) { g = x; b = c; }
+  else if (h < 300) { r = x; b = c; }
+  else { r = c; b = x; }
+  const toHex = (v: number) => Math.round((v + m) * 255).toString(16).padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
+}
+
+/**
+ * Generate a fun, wacky, high-contrast random color mapping for every unique
+ * original SVG hex color while keeping distinct slots readable.
+ */
+export function generateRandomColorOverrides(colors: string[]): Record<string, string> {
+  const pool = [...WACKY_COLOR_POOL];
+  // Fisher-Yates shuffle
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+
+  const used = new Set<string>();
+  const overrides: Record<string, string> = {};
+  let poolIdx = 0;
+
+  for (const raw of colors) {
+    const orig = normalizeToHex6(raw);
+    if (!orig || orig in overrides) continue;
+
+    let pick: string | null = null;
+    while (poolIdx < pool.length) {
+      const candidate = pool[poolIdx++];
+      if (candidate !== orig && !used.has(candidate)) {
+        pick = candidate;
+        break;
+      }
+    }
+    if (!pick) {
+      for (let tries = 0; tries < 10; tries++) {
+        const candidate = randomBrightHex();
+        if (candidate !== orig && !used.has(candidate)) {
+          pick = candidate;
+          break;
+        }
+      }
+    }
+    const finalHex = pick ?? randomBrightHex();
+    used.add(finalHex);
+    overrides[orig] = finalHex;
+  }
+
+  return overrides;
+}

@@ -10,7 +10,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import openmojiData from '../data/openmojiCatalog.json';
+import { ALL_STICKERS as STICKER_CATALOG } from '../data/stickerCatalog';
 import { BACKGROUND_SCENES } from '../data/backgroundsCatalog';
 import { FOREGROUND_OVERLAYS } from '../data/foregroundsCatalog';
 import {
@@ -39,7 +39,7 @@ import { renderShapeSvg } from './PageRenderer';
 import { StickerImage } from './StickerImage';
 import { findFuzzyWordSuggestions } from '../services/storyBlueprintEngine';
 
-const STICKER_CATALOG = openmojiData as StickerCatalogEntry[];
+const PIXEL_QUICK_TAGS = ['knight', 'wizard', 'goblin', 'sword', 'potion', 'car', 'truck', 'demon', 'elf', 'dragon', 'chest', '8-bit'];
 
 export type DockTab = 'stickers' | 'scenes' | 'shapes' | 'text' | 'draw' | 'uploads';
 
@@ -107,9 +107,16 @@ export function AssetDock({
 }: AssetDockProps) {
   // Sticker search & filter state
   const [stickerQuery, setStickerQuery] = useState('');
+  const [stickerStyle, setStickerStyle] = useState<'all' | 'vector' | 'pixel'>(
+    bookType === 'retro-rpg' ? 'pixel' : 'all',
+  );
   const [stickerCategory, setStickerCategory] = useState<StickerCategory | 'all'>('all');
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [visibleLimit, setVisibleLimit] = useState(90);
+
+  useEffect(() => {
+    setStickerStyle(bookType === 'retro-rpg' ? 'pixel' : 'all');
+  }, [bookType]);
 
   // Scenes state
   const [sceneMode, setSceneMode] = useState<'bg' | 'fg'>('bg');
@@ -153,6 +160,7 @@ export function AssetDock({
     const results: Array<{ item: StickerCatalogEntry; score: number }> = [];
 
     for (const entry of STICKER_CATALOG) {
+      if (stickerStyle !== 'all' && entry.style !== stickerStyle) continue;
       if (stickerCategory !== 'all' && entry.category !== stickerCategory) continue;
       if (activeTag && !entry.tags.some((t) => t === activeTag || t.includes(activeTag))) continue;
 
@@ -195,7 +203,7 @@ export function AssetDock({
     }
 
     return results.map((r) => r.item);
-  }, [stickerQuery, stickerCategory, activeTag]);
+  }, [stickerQuery, stickerStyle, stickerCategory, activeTag]);
 
   const fuzzySuggestions = useMemo(() => {
     const q = stickerQuery.trim();
@@ -218,6 +226,7 @@ export function AssetDock({
     if (filteredStickers.length > 0 || fuzzySuggestions.length === 0) return [];
     const topTerm = fuzzySuggestions[0].toLowerCase();
     return STICKER_CATALOG.filter((entry) => {
+      if (stickerStyle !== 'all' && entry.style !== stickerStyle) return false;
       if (stickerCategory !== 'all' && entry.category !== stickerCategory) return false;
       const nameLower = entry.name.toLowerCase();
       return (
@@ -225,7 +234,7 @@ export function AssetDock({
         entry.tags.some((t) => t === topTerm || t.includes(topTerm))
       );
     }).slice(0, 36);
-  }, [filteredStickers.length, fuzzySuggestions, stickerCategory]);
+  }, [filteredStickers.length, fuzzySuggestions, stickerStyle, stickerCategory]);
 
   const recentStickers = useMemo(() => {
     const map = new Map(STICKER_CATALOG.map((s) => [s.id, s]));
@@ -255,7 +264,10 @@ export function AssetDock({
     );
   }, [sceneQuery]);
 
-  const quickTags = QUICK_TAGS_BY_CATEGORY[stickerCategory];
+  const quickTags =
+    stickerStyle === 'pixel' && stickerCategory === 'all'
+      ? PIXEL_QUICK_TAGS
+      : QUICK_TAGS_BY_CATEGORY[stickerCategory];
 
   const handleTabClick = (tab: DockTab) => {
     onTabChange(tab);
@@ -328,6 +340,30 @@ export function AssetDock({
                     <X size={13} />
                   </button>
                 )}
+              </div>
+
+              <div className="segmented" role="group" aria-label="Sticker art style">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'vector', label: 'Vector' },
+                    { id: 'pixel', label: 'Pixel Art' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    id={`sticker-style-${opt.id}`}
+                    className={stickerStyle === opt.id ? 'active' : ''}
+                    onClick={() => {
+                      setStickerStyle(opt.id);
+                      setActiveTag(null);
+                      setVisibleLimit(90);
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
 
               <div className="chip-scroll">
@@ -563,7 +599,7 @@ export function AssetDock({
 
               {sceneMode === 'bg' && (
                 <div className="chip-scroll">
-                  {['all', 'nature', 'city', 'fantasy', 'indoor', 'paper'].map((c) => (
+                  {['all', 'pixel', 'nature', 'city', 'fantasy', 'indoor', 'paper'].map((c) => (
                     <button
                       key={c}
                       type="button"

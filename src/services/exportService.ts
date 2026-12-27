@@ -48,7 +48,7 @@ export async function importBookFromJson(
     throw new Error('Storybook file must include a title and at least a Front and Back cover.');
   }
 
-  const validTypes = new Set(['picture-book', 'read-along', 'visual-novel', 'comic-book']);
+  const validTypes = new Set(['picture-book', 'read-along', 'visual-novel', 'comic-book', 'retro-rpg']);
   const bookType =
     candidate.bookType && validTypes.has(candidate.bookType)
       ? candidate.bookType

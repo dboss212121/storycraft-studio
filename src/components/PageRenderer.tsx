@@ -506,12 +506,15 @@ function renderWordArtNode(item: WordArtItem, uid: string) {
     extraShadow = '0 3px 0 #451A03, 0 6px 12px rgba(0,0,0,0.24)';
   } else if (preset === 'woodblock') {
     extraShadow = `3px 3px 0 ${strokeColor}, 5px 5px 0 rgba(0,0,0,0.22)`;
+  } else if (preset === 'pixel-arcade') {
+    extraShadow = `4px 4px 0 ${strokeColor}`;
   }
 
   const curveOffset = 52 - curveAmount * 0.9;
   const d = `M 12 68 Q 150 ${curveOffset} 288 68`;
 
-  const fontSize = Math.min(64, Math.max(24, Math.round(280 / Math.max(5, displayText.length * 0.72))));
+  const baseFontSize = Math.min(64, Math.max(24, Math.round(280 / Math.max(5, displayText.length * 0.72))));
+  const fontSize = preset === 'pixel-arcade' ? Math.max(16, Math.round(baseFontSize * 0.62)) : baseFontSize;
 
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative' }}>

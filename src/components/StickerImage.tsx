@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import {
   ensureStickerBundleLoaded,
+  isPixelStickerSrc,
   isStickerBundleReady,
   resolveStickerSrc,
   subscribeStickerBundle,
@@ -41,6 +42,7 @@ export function StickerImage({
   }, [src]);
 
   const resolved = resolveStickerSrc(src, colorOverrides);
+  const isPixel = isPixelStickerSrc(src);
 
   if (!resolved) {
     return (
@@ -63,7 +65,7 @@ export function StickerImage({
       src={resolved}
       alt={alt}
       className={className}
-      style={style}
+      style={isPixel ? { imageRendering: 'pixelated', ...style } : style}
       draggable={draggable}
       loading={loading}
     />

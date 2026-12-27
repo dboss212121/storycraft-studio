@@ -10,7 +10,7 @@ export interface BookTypeConfig {
   aspectNumeric: number;
   narrationFont: string;
   narrationSizeClass: 'normal' | 'large' | 'compact';
-  narrationStyle: 'classic' | 'read-along' | 'visual-novel' | 'comic';
+  narrationStyle: 'classic' | 'read-along' | 'visual-novel' | 'comic' | 'retro-rpg';
   defaultBgId: string;
   accentHex: string;
   features: string[];
@@ -81,6 +81,22 @@ export const BOOK_TYPES: Record<BookType, BookTypeConfig> = {
     accentHex: '#D97706',
     features: ['Multi-panel grids', 'Per-panel backgrounds', 'Bold comic captions'],
   },
+  'retro-rpg': {
+    id: 'retro-rpg',
+    label: 'Retro 8-Bit RPG',
+    shortLabel: '8-Bit RPG',
+    tagline: 'Pixel sprites & quest dialogue',
+    description:
+      'Classic 8-bit & 16-bit pixel art storybook with recolorable retro sprites, pixel worlds, and an authentic RPG dialogue box.',
+    aspectRatio: '4 / 3',
+    aspectNumeric: 4 / 3,
+    narrationFont: "'Silkscreen', 'Press Start 2P', monospace",
+    narrationSizeClass: 'normal',
+    narrationStyle: 'retro-rpg',
+    defaultBgId: 'pixel-overworld',
+    accentHex: '#2563EB',
+    features: ['8-bit & 16-bit sprites', 'Classic RPG text box', 'Recolorable pixel worlds'],
+  },
 };
 
 export const BOOK_TYPE_LIST: BookTypeConfig[] = [
@@ -88,6 +104,7 @@ export const BOOK_TYPE_LIST: BookTypeConfig[] = [
   BOOK_TYPES['read-along'],
   BOOK_TYPES['visual-novel'],
   BOOK_TYPES['comic-book'],
+  BOOK_TYPES['retro-rpg'],
 ];
 
 export interface ComicPanelRect {
