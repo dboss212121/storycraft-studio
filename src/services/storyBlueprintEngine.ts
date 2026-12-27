@@ -2,9 +2,11 @@ import { ALL_STICKERS as STICKER_CATALOG } from '../data/stickerCatalog';
 import { BACKGROUND_SCENES } from '../data/backgroundsCatalog';
 import { BOOK_TYPES } from '../data/bookTypes';
 import { makeId } from './exportService';
+import { computeAutoLayout, getDefaultChoiceButtonTheme } from './cyoaGraph';
 import type {
   BookType,
   CanvasItem,
+  ChoiceButtonTheme,
   ComicPanelLayout,
   StickerCatalogEntry,
   StickerCategory,
@@ -42,6 +44,8 @@ export interface StoryBlueprint {
   title: string;
   author: string;
   interiorPages: number;
+  isCyoa?: boolean;
+  choiceButtonTheme?: ChoiceButtonTheme;
   /** Compact ~8-token blueprint string ready for a future 10-token AI router */
   compactCode: string;
 }
@@ -671,6 +675,8 @@ export function analyzeStoryPrompt(
     interiorPages?: number;
     author?: string;
     title?: string;
+    isCyoa?: boolean;
+    choiceButtonTheme?: ChoiceButtonTheme;
   },
 ): PromptAnalysis {
   const rawTokens = rawPrompt
@@ -832,10 +838,14 @@ export function analyzeStoryPrompt(
 
   // 5. Match Cast (Hero + Sidekick) & Props (Vehicles / Buildings / Items)
   const usedIds = new Set<string>();
+  const consumedCastWords = new Set<string>();
+  const genericNameWords = new Set(['8-bit', '16-bit', 'pixel', 'the', 'and', 'with', 'red', 'blue', 'green', 'yellow', 'gold', 'golden', 'big', 'tiny', 'little']);
   const castMatches: StickerCatalogEntry[] = [];
   const propMatches: StickerCatalogEntry[] = [];
 
   for (const tok of normalizedTokens) {
+    if (genericNameWords.has(tok)) continue;
+    if (consumedCastWords.has(tok)) continue;
     const hit = findStickerByToken(
       tok,
       ['animals', 'characters', 'vehicles', 'buildings', 'items', 'nature'],
@@ -845,8 +855,14 @@ export function analyzeStoryPrompt(
     if (!hit) continue;
     const isCast = hit.category === 'animals' || hit.category === 'characters';
     if (isCast && castMatches.length < 2) {
+      const hitWords = hit.name
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((w) => w.length >= 3 && !genericNameWords.has(w));
+      if (hitWords.some((w) => consumedCastWords.has(w))) continue;
       usedIds.add(hit.id);
       castMatches.push(hit);
+      for (const w of hitWords) consumedCastWords.add(w);
     } else if (!isCast && propMatches.length < 3) {
       usedIds.add(hit.id);
       propMatches.push(hit);
@@ -917,7 +933,10 @@ export function analyzeStoryPrompt(
   const castCodes = [hero.name, ...(sidekick ? [sidekick.name] : []), ...propMatches.slice(0, 2).map((p) => p.name)]
     .map((n) => n.toLowerCase().replace(/\s+/g, '-'))
     .join(',');
-  const compactCode = `${typeCodeMap[bookType]}|${primaryScene}|${castCodes}|${arc}`;
+  const isCyoa = Boolean(overrides?.isCyoa);
+  const choiceButtonTheme: ChoiceButtonTheme =
+    overrides?.choiceButtonTheme ?? getDefaultChoiceButtonTheme(bookType);
+  const compactCode = `${typeCodeMap[bookType]}${isCyoa ? '+cyoa' : ''}|${primaryScene}|${castCodes}|${arc}`;
 
   return {
     rawPrompt,
@@ -936,7 +955,9 @@ export function analyzeStoryPrompt(
       matchedProp,
       title,
       author: overrides?.author?.trim() || 'Young Author',
-      interiorPages: Math.max(2, Math.min(18, interiorPages)),
+      interiorPages: isCyoa ? 7 : Math.max(2, Math.min(18, interiorPages)),
+      isCyoa,
+      choiceButtonTheme,
       compactCode,
     },
     missingHints: {
@@ -1401,11 +1422,203 @@ export function buildStoryBookFromBlueprint(bp: StoryBlueprint): StoryBook {
     },
   };
 
+  if (bp.isCyoa) {
+    const p1Id = makeId('page');
+    const p2aId = makeId('page');
+    const p2bId = makeId('page');
+    const p3Id = makeId('page');
+    const endGoodId = makeId('page');
+    const endSillyId = makeId('page');
+    const endSecretId = makeId('page');
+
+    const sceneA = bp.scenes[0] ?? coverScene;
+    const sceneB = bp.scenes[1] ?? sceneA;
+    const sceneC = bp.scenes[2] ?? sceneB;
+    const sceneD = bp.scenes[3] ?? sceneA;
+    const heroName = bp.hero.name;
+    const propName = bp.props[0]?.name ?? 'Sparkles';
+
+    const makeCyoaPage = (opts: {
+      id: string;
+      pageTitle: string;
+      sceneId: string;
+      narration: string;
+      bubble?: string;
+      wordArt?: string;
+      wordArtPreset?: WordArtPreset;
+      flowMode: 'continue' | 'choices' | 'ending';
+      choices?: StoryPage['choices'];
+      nextPageId?: string | null;
+      endingType?: StoryPage['endingType'];
+      flipHero?: boolean;
+    }): StoryPage => {
+      const items: CanvasItem[] = [
+        makeStickerItem(bp.hero, opts.flipHero ? 66 : 32, 64, bp.bookType === 'visual-novel' ? 22 : 24, {
+          flipX: opts.flipHero,
+          zIndex: 2,
+        }),
+      ];
+      if (bp.sidekick) {
+        items.push(
+          makeStickerItem(bp.sidekick, opts.flipHero ? 34 : 68, 66, 21, {
+            flipX: !opts.flipHero,
+            zIndex: 3,
+          }),
+        );
+      }
+      if (bp.props[0]) {
+        items.push(
+          makeStickerItem(bp.props[0], 50, 70, 17, { layerBand: 'front', zIndex: 4 }),
+        );
+      }
+      if (opts.wordArt) {
+        items.push(
+          makeWordArtItem(
+            isRetroRpg ? opts.wordArt : opts.wordArt,
+            isRetroRpg ? 'pixel-arcade' : (opts.wordArtPreset ?? 'comic-pop'),
+            50,
+            22,
+          ),
+        );
+      }
+      if (opts.bubble) {
+        items.push(makeBubbleItem(opts.bubble, 52, 36, 'speech', 'bottom-left'));
+      }
+      return {
+        id: opts.id,
+        role: 'story',
+        pageTitle: opts.pageTitle,
+        background: { type: 'scene', sceneId: opts.sceneId },
+        foregroundId: bp.bookType === 'comic-book' ? null : bp.foregroundId,
+        foregroundOpacity: 0.9,
+        items,
+        narration: opts.narration,
+        speakerName: bp.bookType === 'visual-novel' || isRetroRpg ? heroName : undefined,
+        flowMode: opts.flowMode,
+        ...(opts.choices ? { choices: opts.choices } : {}),
+        ...(opts.nextPageId !== undefined ? { nextPageId: opts.nextPageId } : {}),
+        ...(opts.endingType ? { endingType: opts.endingType } : {}),
+      };
+    };
+
+    const cyoaPages: StoryPage[] = [
+      makeCyoaPage({
+        id: p1Id,
+        pageTitle: 'The Crossroads',
+        sceneId: sceneA,
+        narration: beats[0].narration + ' Two paths open ahead—which way should you go?',
+        bubble: 'Which way?',
+        flowMode: 'choices',
+        choices: [
+          { id: makeId('ch'), label: `Follow the ${propName.toLowerCase()} trail`, targetPageId: p2aId, style: 'primary' },
+          { id: makeId('ch'), label: 'Take the secret shortcut', targetPageId: p2bId, style: 'mystery' },
+        ],
+      }),
+      makeCyoaPage({
+        id: p2aId,
+        pageTitle: 'Main Trail',
+        sceneId: sceneB,
+        narration: beats[1].narration + ' A shimmering gate stands right in front of you.',
+        bubble: 'Look ahead!',
+        flowMode: 'choices',
+        choices: [
+          { id: makeId('ch'), label: 'Team up at the bridge', targetPageId: p3Id, style: 'brave' },
+          { id: makeId('ch'), label: 'Try a goofy trick', targetPageId: endSillyId, style: 'primary' },
+        ],
+      }),
+      makeCyoaPage({
+        id: p2bId,
+        pageTitle: 'Secret Shortcut',
+        sceneId: sceneC,
+        narration: `Down the shortcut, ${heroName} spotted glowing footprints leading back to the bridge—and a mysterious hidden alcove.`,
+        bubble: 'Whoa, hidden!',
+        flipHero: true,
+        flowMode: 'choices',
+        choices: [
+          { id: makeId('ch'), label: 'Meet at the bridge', targetPageId: p3Id, style: 'primary' },
+          { id: makeId('ch'), label: 'Open the hidden alcove', targetPageId: endSecretId, style: 'mystery' },
+        ],
+      }),
+      makeCyoaPage({
+        id: p3Id,
+        pageTitle: 'The Big Moment',
+        sceneId: sceneD,
+        narration: beats[2].narration + ' Both trails converged right here!',
+        wordArt: isRetroRpg ? 'BOSS TIME!' : 'WHOA!',
+        wordArtPreset: 'comic-pop',
+        bubble: 'Ready?',
+        flowMode: 'choices',
+        choices: [
+          { id: makeId('ch'), label: 'Celebrate the victory!', targetPageId: endGoodId, style: 'brave' },
+          { id: makeId('ch'), label: 'Loop back to start', targetPageId: p1Id, style: 'danger' },
+        ],
+      }),
+      makeCyoaPage({
+        id: endGoodId,
+        pageTitle: 'Heroic Victory',
+        sceneId: sceneA,
+        narration: beats[3].narration,
+        wordArt: 'GOOD END!',
+        wordArtPreset: 'rainbow-arc',
+        bubble: 'We did it!',
+        flowMode: 'ending',
+        endingType: 'good',
+      }),
+      makeCyoaPage({
+        id: endSillyId,
+        pageTitle: 'Giggle Chaos',
+        sceneId: sceneB,
+        narration: `The goofy trick bounced the ${propName.toLowerCase()} high into the sky and made everyone laugh until bedtime!`,
+        wordArt: 'BOING!',
+        wordArtPreset: 'bold-outline',
+        bubble: 'Haha, oops!',
+        flowMode: 'ending',
+        endingType: 'silly',
+      }),
+      makeCyoaPage({
+        id: endSecretId,
+        pageTitle: 'Hidden Discovery',
+        sceneId: sceneC,
+        narration: `Inside the hidden alcove, ${heroName} uncovered a secret map to even bigger adventures!`,
+        wordArt: 'SECRET!',
+        wordArtPreset: 'neon-glow',
+        bubble: 'Found it!',
+        flowMode: 'ending',
+        endingType: 'neutral',
+      }),
+    ];
+
+    cover.coverMeta = {
+      ...cover.coverMeta!,
+      subtitle: `${typeCfg.tagline} · Choose Your Own Adventure`,
+    };
+    const allCyoaPages: StoryPage[] = [cover, ...cyoaPages, back];
+    const layout = computeAutoLayout(allCyoaPages);
+    const positioned = allCyoaPages.map((p) => ({
+      ...p,
+      mapPos: layout[p.id],
+    }));
+
+    return {
+      id: makeId('book'),
+      title: bp.title,
+      author: bp.author,
+      bookType: bp.bookType,
+      isCyoa: true,
+      choiceButtonTheme: bp.choiceButtonTheme ?? getDefaultChoiceButtonTheme(bp.bookType),
+      schemaVersion: 1,
+      createdAt: now,
+      updatedAt: now,
+      pages: positioned,
+    };
+  }
+
   return {
     id: makeId('book'),
     title: bp.title,
     author: bp.author,
     bookType: bp.bookType,
+    isCyoa: false,
     schemaVersion: 1,
     createdAt: now,
     updatedAt: now,

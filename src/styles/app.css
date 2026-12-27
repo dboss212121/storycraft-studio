@@ -1995,6 +1995,27 @@ button {
   max-width: min(900px, max(460px, calc((100vh - 180px) * 1.777)));
 }
 
+@media (min-width: 768px) {
+  .virtual-book.is-cyoa {
+    max-width: min(680px, max(420px, calc((100vh - 395px) * 1.333)));
+    overflow-y: auto;
+  }
+  .virtual-book.is-cyoa.comic-book {
+    max-width: min(500px, max(340px, calc((100vh - 395px) * 0.95)));
+  }
+  .virtual-book.is-cyoa .reader-narration-band {
+    min-height: 60px;
+    padding: 10px 20px 12px;
+  }
+  .virtual-book.is-cyoa .cyoa-reader-choices {
+    padding: 10px 16px 14px;
+  }
+  .virtual-book.is-cyoa .cyoa-choice-btn {
+    padding: 9px 13px;
+    font-size: 12.5px;
+  }
+}
+
 .virtual-book-spine {
   position: absolute;
   inset: 0 auto 0 0;
@@ -2851,4 +2872,1203 @@ button {
   color: #facc15;
   font-size: 12px;
   animation: rpgBlink 0.9s steps(1) infinite;
+}
+
+/* ===================== CYOA BADGES & SHARED FORM UTILS ===================== */
+.cyoa-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--secondary-soft);
+  color: var(--secondary);
+  border: 1px solid color-mix(in srgb, var(--secondary) 35%, transparent);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cyoa-badge-sm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--secondary-soft);
+  color: var(--secondary);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.input,
+.select {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  outline: none;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.input:focus,
+.select:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-soft);
+}
+
+.input-sm,
+.select-sm {
+  height: 30px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+/* ===================== BOOKSHELF & MODAL CYOA TEMPLATES ===================== */
+.cyoa-templates-strip {
+  margin-bottom: 22px;
+  padding: 16px 18px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-panel);
+}
+
+.cyoa-templates-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.cyoa-templates-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.cyoa-templates-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 600;
+  margin-left: auto;
+}
+
+.cyoa-templates-grid,
+.modal-templates-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.cyoa-template-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  min-width: 0;
+  transition: border-color 0.14s ease, transform 0.14s ease;
+}
+
+.cyoa-template-card:hover {
+  border-color: var(--secondary);
+  transform: translateY(-1px);
+}
+
+.cyoa-template-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cyoa-template-emoji {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+}
+
+.cyoa-template-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.cyoa-template-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.cyoa-template-card h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  line-height: 1.25;
+  color: var(--text);
+}
+
+.cyoa-template-card p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  flex: 1;
+}
+
+.cyoa-template-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-faint);
+}
+
+.modal-segmented-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.modal-segmented-3 button {
+  font-size: 12.5px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+/* ===================== STRUCTURE PICKER (CREATION-TIME) ===================== */
+.structure-picker-box {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.structure-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.structure-lock-note {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-faint);
+}
+
+.structure-toggle-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.structure-opt-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border);
+  background: var(--surface-elevated);
+  text-align: left;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.structure-opt-btn strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.structure-opt-btn span {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.structure-opt-btn.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.structure-theme-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.structure-theme-row label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* ===================== INSPECTOR DESIGN / PAGE LOGIC TABS ===================== */
+.inspector-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 8px 10px 6px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.inspector-mode-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.inspector-mode-tab:hover {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+
+.inspector-mode-tab.active {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.inspector-warn-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-warn);
+  flex-shrink: 0;
+}
+
+/* ===================== PAGE LOGIC PANEL ===================== */
+.page-logic-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.logic-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.logic-section-head .inspector-label {
+  margin-bottom: 0;
+}
+
+.logic-pill-free {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--secondary-soft);
+  color: var(--secondary);
+  text-transform: uppercase;
+}
+
+.logic-helper-text {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-faint);
+  margin: 6px 0 0;
+}
+
+.logic-warning-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 14px 4px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--accent-warn) 50%, transparent);
+  background: color-mix(in srgb, var(--accent-warn) 12%, transparent);
+  color: var(--text);
+  font-size: 11.5px;
+  line-height: 1.38;
+}
+
+.logic-warning-box svg {
+  color: var(--accent-warn);
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.logic-cover-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.logic-flow-segment {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.logic-flow-btn {
+  height: 30px;
+  border-radius: calc(var(--radius-sm) - 2px);
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.logic-flow-btn.active {
+  background: var(--surface-elevated);
+  color: var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.logic-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.logic-choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.logic-choice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.logic-choice-card.is-broken {
+  border-color: var(--accent-warn);
+}
+
+.logic-choice-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.logic-choice-num {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-faint);
+  min-width: 18px;
+}
+
+.logic-choice-meta {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 6px;
+}
+
+.logic-choice-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.logic-ending-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.logic-ending-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 9px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border);
+  background: var(--surface-elevated);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.logic-ending-btn.active {
+  background: var(--surface-subtle);
+}
+
+.logic-incoming-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.logic-incoming-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  font-size: 11.5px;
+  text-align: left;
+}
+
+.logic-incoming-pill:hover {
+  border-color: var(--primary);
+}
+
+.logic-incoming-from {
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logic-incoming-via {
+  color: var(--text-faint);
+  flex-shrink: 0;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cyoa-mini-preview {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px dashed var(--border);
+}
+
+.cyoa-mini-preview .cyoa-choice-btn {
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+/* ===================== VISUAL STORY MAP ===================== */
+.story-map-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--desk-bg);
+}
+
+.story-map-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.story-map-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.story-map-filters {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.map-filter-pill {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.map-filter-pill.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-ink);
+}
+
+.map-filter-pill.has-warn:not(.active) {
+  border-color: var(--accent-warn);
+  color: var(--accent-warn);
+}
+
+.story-map-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 150px;
+  flex: 1;
+  max-width: 240px;
+}
+
+.story-map-search svg {
+  position: absolute;
+  left: 9px;
+  color: var(--text-faint);
+  pointer-events: none;
+}
+
+.story-map-search .input {
+  padding-left: 28px;
+}
+
+.story-map-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.map-zoom-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.map-zoom-readout {
+  min-width: 40px;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.story-map-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background-color: var(--desk-bg);
+  background-image: radial-gradient(color-mix(in srgb, var(--border-strong) 55%, transparent) 1.1px, transparent 1.1px);
+  background-size: 22px 22px;
+}
+
+.story-map-stage {
+  position: relative;
+}
+
+.story-map-canvas {
+  position: relative;
+}
+
+.story-map-edges {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.map-page-card {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md);
+  background: var(--surface-elevated);
+  border: 2px solid var(--border);
+  box-shadow: var(--shadow-panel);
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  transition: box-shadow 0.14s ease, opacity 0.14s ease;
+}
+
+.map-page-card:active {
+  cursor: grabbing;
+}
+
+.map-page-card.active {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft), var(--shadow-canvas);
+}
+
+.map-page-card.has-warning {
+  border-color: var(--accent-warn);
+}
+
+.map-page-card.dimmed {
+  opacity: 0.28;
+}
+
+.map-page-card.accent-start {
+  border-top: 4px solid var(--secondary);
+}
+
+.map-page-card.accent-choices {
+  border-top: 4px solid var(--primary);
+}
+
+.map-page-card.accent-ending {
+  border-top: 4px solid #16a34a;
+}
+
+.map-page-card.accent-back {
+  border-top: 4px solid var(--text-faint);
+}
+
+.map-card-swatch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #1f2937;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.7);
+}
+
+.map-card-num,
+.map-card-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.map-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px;
+}
+
+.map-card-title {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-card-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--accent-warn);
+}
+
+.map-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.map-card-actions .btn {
+  flex: 1;
+  height: 26px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.map-quick-link {
+  height: 25px;
+  font-size: 11px;
+}
+
+/* ===================== 100-PAGE FILMSTRIP ADDITIONS ===================== */
+.filmstrip-filter-wrap {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  border-right: 1px solid var(--border);
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+
+.filmstrip-filter-input {
+  width: 96px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  padding: 0 7px;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.filmstrip-filter-input:focus {
+  border-color: var(--primary);
+}
+
+.page-thumb-card.has-warning .page-thumb-art {
+  border-color: var(--accent-warn);
+}
+
+.page-thumb-lite {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 800;
+  padding: 4px;
+  text-align: center;
+}
+
+.page-thumb-lite small {
+  font-size: 8.5px;
+  font-weight: 600;
+  color: var(--text-faint);
+  line-height: 1.1;
+}
+
+.page-thumb-flow-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #f8fafc;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.page-thumb-warn-badge {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-warn);
+  color: #ffffff;
+}
+
+/* ===================== CYOA READER CHOICES & 5 MODIFIABLE THEMES ===================== */
+.cyoa-reader-choices {
+  padding: 14px 18px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.cyoa-choice-prompt {
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+  text-align: center;
+  letter-spacing: 0.02em;
+}
+
+.cyoa-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cyoa-choice-grid.count-1 {
+  grid-template-columns: 1fr;
+  max-width: 360px;
+  margin: 0 auto;
+}
+
+.cyoa-choice-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 15px;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.14s ease, filter 0.14s ease;
+}
+
+.cyoa-choice-btn:hover {
+  transform: translateY(-2px);
+}
+
+.cyoa-choice-btn:active {
+  transform: translateY(0);
+}
+
+.cyoa-choice-btn-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.cyoa-empty-choices {
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-faint);
+  font-style: italic;
+  padding: 10px;
+}
+
+/* 1. Storybook theme */
+.cyoa-theme-storybook .cyoa-choice-btn {
+  border-radius: 14px;
+  border: 2px solid #c89f6b;
+  background: linear-gradient(180deg, #fffaf0 0%, #f5e6cc 100%);
+  color: #3b2614;
+  font-family: 'Fraunces', Georgia, serif;
+  box-shadow: 0 3px 0 #b88a52;
+}
+.cyoa-theme-storybook .cyoa-choice-btn.style-brave {
+  border-color: #3a7d5c;
+  background: linear-gradient(180deg, #ecfdf5 0%, #d1fae5 100%);
+  color: #064e3b;
+  box-shadow: 0 3px 0 #2f694c;
+}
+.cyoa-theme-storybook .cyoa-choice-btn.style-danger {
+  border-color: #c9562f;
+  background: linear-gradient(180deg, #fff1eb 0%, #fdd8c8 100%);
+  color: #7c2d12;
+  box-shadow: 0 3px 0 #a33f1e;
+}
+.cyoa-theme-storybook .cyoa-choice-btn.style-mystery {
+  border-color: #475569;
+  background: linear-gradient(180deg, #f1f5f9 0%, #e2e8f0 100%);
+  color: #1e293b;
+  box-shadow: 0 3px 0 #334155;
+}
+
+/* 2. Retro RPG theme */
+.cyoa-theme-retro-rpg .cyoa-choice-prompt {
+  font-family: 'Silkscreen', 'Press Start 2P', monospace;
+  color: #facc15;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+.cyoa-theme-retro-rpg.cyoa-reader-choices {
+  background: #0f172a;
+  border-top: 4px double #f8fafc;
+}
+.cyoa-theme-retro-rpg .cyoa-choice-btn {
+  border-radius: 0;
+  border: 3px solid #f8fafc;
+  background: #0f172a;
+  color: #f8fafc;
+  font-family: 'Silkscreen', 'Press Start 2P', monospace;
+  font-size: 11.5px;
+  box-shadow: 3px 3px 0 #020617;
+}
+.cyoa-theme-retro-rpg .cyoa-choice-btn:hover {
+  background: #1e293b;
+  border-color: #facc15;
+  color: #facc15;
+}
+.cyoa-theme-retro-rpg .cyoa-choice-btn.style-brave {
+  border-color: #4ade80;
+  color: #dcfce7;
+}
+.cyoa-theme-retro-rpg .cyoa-choice-btn.style-danger {
+  border-color: #f87171;
+  color: #fee2e2;
+}
+.cyoa-theme-retro-rpg .cyoa-choice-btn.style-mystery {
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+
+/* 3. Comic theme */
+.cyoa-theme-comic .cyoa-choice-prompt {
+  font-family: 'Bangers', Impact, sans-serif;
+  font-size: 18px;
+  letter-spacing: 0.06em;
+  color: #111827;
+}
+.cyoa-theme-comic .cyoa-choice-btn {
+  border-radius: 8px;
+  border: 3px solid #111827;
+  background: #fde047;
+  color: #111827;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  box-shadow: 4px 4px 0 #111827;
+}
+.cyoa-theme-comic .cyoa-choice-btn.style-brave {
+  background: #4ade80;
+}
+.cyoa-theme-comic .cyoa-choice-btn.style-danger {
+  background: #fb7185;
+  color: #111827;
+}
+.cyoa-theme-comic .cyoa-choice-btn.style-mystery {
+  background: #38bdf8;
+}
+
+/* 4. Visual Novel theme */
+.cyoa-theme-visual-novel.cyoa-reader-choices {
+  background: linear-gradient(180deg, #16202e 0%, #0f1724 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+}
+.cyoa-theme-visual-novel .cyoa-choice-prompt {
+  color: #cbd5e1;
+}
+.cyoa-theme-visual-novel .cyoa-choice-btn {
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.09);
+  color: #f8fafc;
+  backdrop-filter: blur(8px);
+}
+.cyoa-theme-visual-novel .cyoa-choice-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: #f8fafc;
+}
+.cyoa-theme-visual-novel .cyoa-choice-btn.style-brave {
+  border-color: rgba(74, 222, 128, 0.65);
+}
+.cyoa-theme-visual-novel .cyoa-choice-btn.style-danger {
+  border-color: rgba(248, 113, 113, 0.7);
+}
+.cyoa-theme-visual-novel .cyoa-choice-btn.style-mystery {
+  border-color: rgba(56, 189, 248, 0.65);
+}
+
+/* 5. Modern theme */
+.cyoa-theme-modern .cyoa-choice-btn {
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface-elevated);
+  color: var(--text);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+.cyoa-theme-modern .cyoa-choice-btn.style-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-ink);
+}
+.cyoa-theme-modern .cyoa-choice-btn.style-brave {
+  background: var(--secondary);
+  border-color: var(--secondary);
+  color: var(--secondary-ink);
+}
+.cyoa-theme-modern .cyoa-choice-btn.style-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+.cyoa-theme-modern .cyoa-choice-btn.style-mystery {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+/* CYOA Ending Banner */
+.cyoa-ending-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  border-top: 3px solid var(--secondary);
+  background: var(--surface);
+}
+
+.cyoa-ending-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cyoa-ending-emoji {
+  font-size: 32px;
+  line-height: 1;
+}
+
+.cyoa-ending-title {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.cyoa-ending-progress {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.cyoa-ending-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cyoa-reader-hint {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+/* ===================== CYOA PRINT LINES ===================== */
+@media print {
+  .print-cyoa-title {
+    font-weight: 800;
+    font-size: 13px;
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #3b2f24;
+  }
+
+  .print-cyoa-choices {
+    margin: 10px 0 0;
+    padding-left: 18px;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+
+  .print-cyoa-continue {
+    margin-top: 10px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #3b2f24;
+  }
+
+  .print-cyoa-ending {
+    margin-top: 10px;
+    font-size: 13px;
+    font-weight: 800;
+    color: #166534;
+  }
+}
+
+/* ===================== CYOA MOBILE RESPONSIVE (390×844) ===================== */
+@media (max-width: 767px) {
+  .cyoa-templates-grid,
+  .modal-templates-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cyoa-templates-sub {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .structure-toggle-row {
+    grid-template-columns: 1fr;
+  }
+
+  .structure-theme-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .modal-segmented-3 button {
+    font-size: 11px;
+    gap: 4px;
+    padding: 0 4px;
+  }
+
+  .cyoa-choice-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cyoa-reader-choices {
+    padding: 10px 12px 12px;
+  }
+
+  .cyoa-choice-btn {
+    padding: 10px 12px;
+    font-size: 12.5px;
+  }
+
+  .cyoa-ending-banner {
+    padding: 12px;
+  }
+
+  .story-map-toolbar {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .story-map-search {
+    max-width: 100%;
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .story-map-actions {
+    margin-left: 0;
+  }
+
+  .filmstrip-filter-wrap {
+    display: none;
+  }
 }

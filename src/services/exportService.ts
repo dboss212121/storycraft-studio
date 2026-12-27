@@ -1,4 +1,4 @@
-import { MAX_ITEMS_PER_PAGE, MAX_PAGES, type StoryBook } from '../types/storybook';
+import { MAX_CYOA_PAGES, MAX_ITEMS_PER_PAGE, MAX_PAGES, type StoryBook } from '../types/storybook';
 
 export function makeId(prefix = 'id'): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -54,7 +54,10 @@ export async function importBookFromJson(
       ? candidate.bookType
       : 'picture-book';
 
-  const pages = candidate.pages.slice(0, MAX_PAGES).map((p, idx) => ({
+  const isCyoa = Boolean(candidate.isCyoa);
+  const maxAllowed = isCyoa ? MAX_CYOA_PAGES : MAX_PAGES;
+
+  const pages = candidate.pages.slice(0, maxAllowed).map((p, idx) => ({
     ...p,
     id: p.id || makeId(`page${idx}`),
     items: Array.isArray(p.items)
@@ -77,6 +80,8 @@ export async function importBookFromJson(
     title: String(candidate.title),
     author: typeof candidate.author === 'string' ? candidate.author : 'StoryCraft Author',
     bookType,
+    ...(isCyoa ? { isCyoa: true } : {}),
+    ...(candidate.choiceButtonTheme ? { choiceButtonTheme: candidate.choiceButtonTheme } : {}),
     schemaVersion: 1,
     createdAt: candidate.createdAt || now,
     updatedAt: now,

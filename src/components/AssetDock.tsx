@@ -264,10 +264,44 @@ export function AssetDock({
     );
   }, [sceneQuery]);
 
-  const quickTags =
-    stickerStyle === 'pixel' && stickerCategory === 'all'
-      ? PIXEL_QUICK_TAGS
-      : QUICK_TAGS_BY_CATEGORY[stickerCategory];
+  const scopedStickers = useMemo(() => {
+    return STICKER_CATALOG.filter((entry) => {
+      if (stickerStyle !== 'all' && entry.style !== stickerStyle) return false;
+      if (stickerCategory !== 'all' && entry.category !== stickerCategory) return false;
+      return true;
+    });
+  }, [stickerStyle, stickerCategory]);
+
+  const quickTags = useMemo(() => {
+    const candidates =
+      stickerStyle === 'pixel' && stickerCategory === 'all'
+        ? PIXEL_QUICK_TAGS
+        : QUICK_TAGS_BY_CATEGORY[stickerCategory];
+    const hasMatch = (tag: string) =>
+      scopedStickers.some((entry) => entry.tags.some((t) => t === tag || t.includes(tag)));
+    const valid = candidates.filter(hasMatch);
+    if (valid.length >= 6 || scopedStickers.length === 0) return valid;
+
+    const skipTags = new Set([
+      'pixel', '8-bit', '8bit', '16-bit', '16bit', 'retro',
+      'animal', 'animals', 'item', 'items', 'building', 'buildings',
+      'vehicle', 'vehicles', 'character', 'characters', 'nature',
+      ...valid,
+    ]);
+    const counts = new Map<string, number>();
+    for (const entry of scopedStickers) {
+      for (const raw of entry.tags) {
+        const t = raw.toLowerCase();
+        if (t.length < 3 || skipTags.has(t)) continue;
+        counts.set(t, (counts.get(t) ?? 0) + 1);
+      }
+    }
+    const extras = Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 10 - valid.length)
+      .map(([t]) => t);
+    return [...valid, ...extras];
+  }, [stickerStyle, stickerCategory, scopedStickers]);
 
   const handleTabClick = (tab: DockTab) => {
     onTabChange(tab);

@@ -958,6 +958,51 @@
     "src": "/stickers/pixel/px8-arrow.svg"
   },
   {
+    "id": "px8-lighthouse",
+    "hexcode": "PX8-LIGHTHOUSE",
+    "name": "8-Bit Lighthouse",
+    "category": "buildings",
+    "subcategory": "8-Bit Buildings",
+    "tags": [
+      "8-bit",
+      "8bit",
+      "beacon",
+      "building",
+      "coast",
+      "lighthouse",
+      "night",
+      "ocean",
+      "pixel",
+      "retro",
+      "sea",
+      "tower"
+    ],
+    "style": "pixel",
+    "src": "/stickers/pixel/px8-lighthouse.svg"
+  },
+  {
+    "id": "px8-pirate-ship",
+    "hexcode": "PX8-PIRATE-SHIP",
+    "name": "8-Bit Pirate Ship",
+    "category": "vehicles",
+    "subcategory": "8-Bit Vehicles",
+    "tags": [
+      "8-bit",
+      "8bit",
+      "boat",
+      "ocean",
+      "pirate",
+      "pixel",
+      "retro",
+      "sail",
+      "sea",
+      "ship",
+      "vehicle"
+    ],
+    "style": "pixel",
+    "src": "/stickers/pixel/px8-pirate-ship.svg"
+  },
+  {
     "id": "px16-angel-idle-anim-f0",
     "hexcode": "PX16-ANGEL-IDLE-ANIM-F0",
     "name": "Angel",

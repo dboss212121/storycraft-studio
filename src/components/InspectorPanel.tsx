@@ -49,8 +49,12 @@ import {
 } from '../services/svgColorUtils';
 import { getItemDisplayName, sortCanvasItems } from './PageRenderer';
 import { StickerImage } from './StickerImage';
+import { PageLogicPanel } from './PageLogicPanel';
+import { analyzeCyoaGraph } from '../services/cyoaGraph';
+import type { ChoiceButtonTheme, StoryBook } from '../types/storybook';
 
 interface InspectorPanelProps {
+  book?: StoryBook;
   page: StoryPage;
   bookType: BookType;
   selectedItem: CanvasItem | null;
@@ -68,6 +72,16 @@ interface InspectorPanelProps {
   onSetComicLayout: (layout: ComicPanelLayout) => void;
   onUpdateBackground: (bg: PageBackground, panelIndex?: number) => void;
   onClearForeground: () => void;
+  // CYOA props (only used when book.isCyoa is true)
+  onUpdatePage?: (pageId: string, patch: Partial<StoryPage>, commitHistory?: boolean) => void;
+  onSelectPage?: (pageId: string) => void;
+  onCreateLinkedPage?: (
+    sourcePageId: string,
+    choiceId?: string,
+    suggestedTitle?: string,
+  ) => string | null;
+  onUpdateChoiceButtonTheme?: (theme: ChoiceButtonTheme) => void;
+  onOpenMap?: () => void;
 }
 
 interface ColorRemapGridProps {
@@ -173,6 +187,7 @@ function ColorRemapGrid({
 }
 
 export function InspectorPanel({
+  book,
   page,
   bookType,
   selectedItem,
@@ -190,9 +205,22 @@ export function InspectorPanel({
   onSetComicLayout,
   onUpdateBackground,
   onClearForeground,
+  onUpdatePage,
+  onSelectPage,
+  onCreateLinkedPage,
+  onUpdateChoiceButtonTheme,
+  onOpenMap,
 }: InspectorPanelProps) {
   const [, setBundleTick] = useState(0);
+  const [inspectorTab, setInspectorTab] = useState<'design' | 'logic'>('design');
   const [internalSceneColorPanel, setInternalSceneColorPanel] = useState<number>(0);
+  const isCyoa = Boolean(book?.isCyoa);
+  const cyoaAnalysis = isCyoa && book ? analyzeCyoaGraph(book.pages) : null;
+  const pageHasLogicWarning = Boolean(
+    cyoaAnalysis &&
+      (cyoaAnalysis.orphanPageIds.has(page.id) ||
+        cyoaAnalysis.brokenChoicePageIds.has(page.id)),
+  );
   const sceneColorPanel = activeComicPanel ?? internalSceneColorPanel;
   const setSceneColorPanel = (idx: number) => {
     setInternalSceneColorPanel(idx);
@@ -200,6 +228,13 @@ export function InspectorPanel({
   };
   const bgSectionRef = useRef<HTMLDivElement>(null);
   const [bgHighlight, setBgHighlight] = useState(false);
+
+  // Switch back to Design automatically when a user clicks an item or background on canvas
+  useEffect(() => {
+    if (selectedItem || backgroundSelected) {
+      setInspectorTab('design');
+    }
+  }, [selectedItem, backgroundSelected]);
 
   useEffect(() => {
     if (isStickerBundleReady()) return;
@@ -298,6 +333,52 @@ export function InspectorPanel({
 
   return (
     <aside className="inspector-panel" aria-label="Item and page inspector">
+      {isCyoa && book && onUpdatePage && onSelectPage && onCreateLinkedPage && onUpdateChoiceButtonTheme && (
+        <div className="inspector-mode-tabs" role="tablist" aria-label="Inspector mode">
+          <button
+            type="button"
+            id="inspector-tab-design"
+            role="tab"
+            aria-selected={inspectorTab === 'design'}
+            className={`inspector-mode-tab ${inspectorTab === 'design' ? 'active' : ''}`}
+            onClick={() => setInspectorTab('design')}
+          >
+            Design
+          </button>
+          <button
+            type="button"
+            id="inspector-tab-logic"
+            role="tab"
+            aria-selected={inspectorTab === 'logic'}
+            className={`inspector-mode-tab ${inspectorTab === 'logic' ? 'active' : ''}`}
+            onClick={() => setInspectorTab('logic')}
+          >
+            Page Logic
+            {pageHasLogicWarning && <span className="inspector-warn-dot" title="Needs attention" />}
+          </button>
+        </div>
+      )}
+
+      {isCyoa &&
+      inspectorTab === 'logic' &&
+      book &&
+      onUpdatePage &&
+      onSelectPage &&
+      onCreateLinkedPage &&
+      onUpdateChoiceButtonTheme ? (
+        <div className="inspector-scroll">
+          <PageLogicPanel
+            book={book}
+            page={page}
+            onUpdatePage={onUpdatePage}
+            onSelectPage={onSelectPage}
+            onCreateLinkedPage={onCreateLinkedPage}
+            onUpdateChoiceButtonTheme={onUpdateChoiceButtonTheme}
+            onOpenMap={onOpenMap}
+          />
+        </div>
+      ) : (
+      <>
       <div className="inspector-header">
         <h2
           style={{
@@ -1320,6 +1401,8 @@ export function InspectorPanel({
           })()
         )}
       </div>
+      </>
+      )}
     </aside>
   );
 }

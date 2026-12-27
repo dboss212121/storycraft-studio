@@ -216,9 +216,41 @@ export interface BackCoverMeta {
   textColor: string;
 }
 
+export type PageFlowMode = 'continue' | 'choices' | 'ending';
+
+export type EndingType = 'good' | 'spooky' | 'silly' | 'neutral';
+
+export type ChoiceButtonStyle = 'primary' | 'brave' | 'danger' | 'mystery';
+
+export type ChoiceButtonTheme =
+  | 'storybook'
+  | 'retro-rpg'
+  | 'comic'
+  | 'visual-novel'
+  | 'modern';
+
+export interface PageChoice {
+  id: string;
+  label: string;
+  targetPageId: string | null;
+  style?: ChoiceButtonStyle;
+}
+
 export interface StoryPage {
   id: string;
   role: PageRole;
+  /** Optional short label used in Page Logic, Story Map, and 100-page filmstrip */
+  pageTitle?: string;
+  /** CYOA page flow behavior (ignored on linear books) */
+  flowMode?: PageFlowMode;
+  /** Explicit next page for continue mode (supports converging branches & jumps) */
+  nextPageId?: string | null;
+  /** Up to 4 branching choices when flowMode === 'choices' */
+  choices?: PageChoice[];
+  /** Ending mood badge when flowMode === 'ending' */
+  endingType?: EndingType;
+  /** Optional saved Story Map coordinates */
+  mapPos?: { x: number; y: number };
   background: PageBackground;
   panelLayout?: ComicPanelLayout;
   panelBackgrounds?: Record<number, PageBackground>;
@@ -236,6 +268,10 @@ export interface StoryBook {
   title: string;
   author: string;
   bookType: BookType;
+  /** Set at creation: true = Branching CYOA (up to 100 pages), false/undefined = Linear (up to 20 pages) */
+  isCyoa?: boolean;
+  /** Modifiable anytime regardless of bookType */
+  choiceButtonTheme?: ChoiceButtonTheme;
   schemaVersion: 1;
   createdAt: string;
   updatedAt: string;
@@ -262,4 +298,7 @@ export interface DrawSettings {
 
 export const MAX_PAGES = 20;
 export const MAX_INTERIOR_PAGES = 18;
+export const MAX_CYOA_PAGES = 100;
+export const MAX_CYOA_INTERIOR_PAGES = 98;
+export const MAX_CHOICES_PER_PAGE = 4;
 export const MAX_ITEMS_PER_PAGE = 20;

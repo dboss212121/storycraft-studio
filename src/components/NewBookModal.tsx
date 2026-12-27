@@ -3,6 +3,7 @@ import {
   BookOpen,
   FilePlus2,
   Gamepad2,
+  GitBranch,
   LayoutGrid,
   MonitorPlay,
   Shuffle,
@@ -12,6 +13,11 @@ import {
 } from 'lucide-react';
 import { BOOK_TYPE_LIST, BOOK_TYPES } from '../data/bookTypes';
 import { BACKGROUND_SCENE_MAP } from '../data/backgroundsCatalog';
+import { CYOA_TEMPLATES, cloneTemplateBook, type CyoaTemplateId } from '../data/cyoaTemplates';
+import {
+  CHOICE_BUTTON_THEMES,
+  getDefaultChoiceButtonTheme,
+} from '../services/cyoaGraph';
 import {
   ARC_OPTIONS,
   HERO_CHIPS,
@@ -23,17 +29,24 @@ import {
   getAutocompleteSuggestions,
   type StoryArcId,
 } from '../services/storyBlueprintEngine';
-import { MAX_INTERIOR_PAGES, type BookType, type StoryBook } from '../types/storybook';
+import {
+  MAX_INTERIOR_PAGES,
+  type BookType,
+  type ChoiceButtonTheme,
+  type StoryBook,
+} from '../types/storybook';
 import { StickerImage } from './StickerImage';
 
 interface NewBookModalProps {
-  initialMode?: 'starter' | 'blank';
+  initialMode?: 'starter' | 'blank' | 'templates';
   onClose: () => void;
   onCreate: (opts: {
     title: string;
     author: string;
     bookType: BookType;
     interiorPages: number;
+    isCyoa: boolean;
+    choiceButtonTheme?: ChoiceButtonTheme;
   }) => void;
   onCreateFromBook: (book: StoryBook) => void;
 }
@@ -52,10 +65,12 @@ export function NewBookModal({
   onCreate,
   onCreateFromBook,
 }: NewBookModalProps) {
-  const [modalMode, setModalMode] = useState<'starter' | 'blank'>(initialMode);
+  const [modalMode, setModalMode] = useState<'starter' | 'blank' | 'templates'>(initialMode);
 
   // Blank mode state
   const [bookType, setBookType] = useState<BookType>('picture-book');
+  const [isCyoa, setIsCyoa] = useState(false);
+  const [choiceButtonTheme, setChoiceButtonTheme] = useState<ChoiceButtonTheme>('storybook');
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [interiorPages, setInteriorPages] = useState(4);
@@ -68,6 +83,10 @@ export function NewBookModal({
   const [starterTitleOverride, setStarterTitleOverride] = useState('');
   const [starterAuthor, setStarterAuthor] = useState('');
   const [starterPages, setStarterPages] = useState(4);
+  const [starterIsCyoa, setStarterIsCyoa] = useState(false);
+  const [starterButtonTheme, setStarterButtonTheme] = useState<ChoiceButtonTheme | undefined>(
+    undefined,
+  );
 
   const analysis = useMemo(
     () =>
@@ -77,8 +96,19 @@ export function NewBookModal({
         interiorPages: starterPages,
         author: starterAuthor,
         title: starterTitleOverride || undefined,
+        isCyoa: starterIsCyoa,
+        choiceButtonTheme: starterButtonTheme,
       }),
-    [prompt, typeOverride, arcOverride, starterPages, starterAuthor, starterTitleOverride],
+    [
+      prompt,
+      typeOverride,
+      arcOverride,
+      starterPages,
+      starterAuthor,
+      starterTitleOverride,
+      starterIsCyoa,
+      starterButtonTheme,
+    ],
   );
 
   // Live prefix autocomplete for the word currently being typed
@@ -125,10 +155,14 @@ export function NewBookModal({
   const handleSubmitBlank = (e: React.FormEvent) => {
     e.preventDefault();
     onCreate({
-      title: title.trim() || 'My Awesome Storybook',
+      title: title.trim() || (isCyoa ? 'My Branching Adventure' : 'My Awesome Storybook'),
       author: author.trim() || 'Young Author',
       bookType,
-      interiorPages: Math.max(1, Math.min(MAX_INTERIOR_PAGES, interiorPages)),
+      interiorPages: isCyoa
+        ? Math.max(2, Math.min(98, interiorPages))
+        : Math.max(1, Math.min(MAX_INTERIOR_PAGES, interiorPages)),
+      isCyoa,
+      choiceButtonTheme: isCyoa ? choiceButtonTheme : undefined,
     });
   };
 
@@ -136,6 +170,11 @@ export function NewBookModal({
     e.preventDefault();
     const finalBook = buildStoryBookFromBlueprint(analysis.blueprint);
     onCreateFromBook(finalBook);
+  };
+
+  const handleUseTemplate = (templateId: CyoaTemplateId) => {
+    const cloned = cloneTemplateBook(templateId);
+    onCreateFromBook(cloned);
   };
 
   const bp = analysis.blueprint;
@@ -154,7 +193,11 @@ export function NewBookModal({
       <div className="modal-card modal-card-wide">
         <div className="modal-header" style={{ marginBottom: 12 }}>
           <h2 id="new-book-title">
-            {modalMode === 'starter' ? 'Magic Story Starter' : 'Create a New Storybook'}
+            {modalMode === 'starter'
+              ? 'Magic Story Starter'
+              : modalMode === 'templates'
+                ? 'Choose Your Own Adventure Templates'
+                : 'Create a New Storybook'}
           </h2>
           <button
             type="button"
@@ -166,8 +209,8 @@ export function NewBookModal({
           </button>
         </div>
 
-        {/* Mode toggle */}
-        <div className="segmented" style={{ marginBottom: 16 }}>
+        {/* 3-way Mode toggle */}
+        <div className="segmented modal-segmented-3" style={{ marginBottom: 16 }}>
           <button
             type="button"
             id="modal-mode-starter"
@@ -176,7 +219,7 @@ export function NewBookModal({
             style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, height: 34 }}
           >
             <Sparkles size={14} />
-            Story Starter (0 Tokens)
+            Story Starter
           </button>
           <button
             type="button"
@@ -186,11 +229,63 @@ export function NewBookModal({
             style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, height: 34 }}
           >
             <FilePlus2 size={14} />
-            Blank Storybook
+            Blank Book
+          </button>
+          <button
+            type="button"
+            id="modal-mode-templates"
+            className={modalMode === 'templates' ? 'active' : ''}
+            onClick={() => setModalMode('templates')}
+            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, height: 34 }}
+          >
+            <GitBranch size={14} />
+            CYOA Templates
           </button>
         </div>
 
-        {modalMode === 'starter' ? (
+        {modalMode === 'templates' ? (
+          <div className="modal-templates-body">
+            <p className="logic-helper-text" style={{ marginTop: 0, marginBottom: 12 }}>
+              Ready-to-play branching starter books with converging paths, loops, and 3 distinct endings. Every sticker, scene, choice label, and button style is fully editable.
+            </p>
+            <div className="modal-templates-grid">
+              {CYOA_TEMPLATES.map((tpl) => {
+                const typeConfig = BOOK_TYPES[tpl.bookType];
+                return (
+                  <div key={tpl.id} className="cyoa-template-card">
+                    <div className="cyoa-template-top">
+                      <span className="cyoa-template-emoji">{tpl.emoji}</span>
+                      <div className="cyoa-template-meta">
+                        <div className="cyoa-template-badges">
+                          <span className="cyoa-badge-sm">Choose Your Own Adventure</span>
+                          <span className="book-type-badge">{typeConfig.shortLabel}</span>
+                        </div>
+                        <h3>{tpl.title}</h3>
+                      </div>
+                    </div>
+                    <p>{tpl.tagline}</p>
+                    <div className="cyoa-template-footer">
+                      <span>{tpl.endingsCount} endings · {tpl.pageCount} pages</span>
+                      <button
+                        type="button"
+                        id={`btn-use-template-${tpl.id}`}
+                        className="btn btn-sm btn-primary"
+                        onClick={() => handleUseTemplate(tpl.id)}
+                      >
+                        Use Template
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn" onClick={onClose}>
+                Close
+              </button>
+            </div>
+          </div>
+        ) : modalMode === 'starter' ? (
           <form onSubmit={handleSubmitStarter}>
             <div className="starter-prompt-box">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
@@ -427,6 +522,55 @@ export function NewBookModal({
               </div>
             </div>
 
+            <div className="structure-picker-box">
+              <div className="structure-picker-head">
+                <span className="hint-label">Book Structure (chosen at creation)</span>
+                <span className="structure-lock-note">Cannot switch Linear ↔ Branching later</span>
+              </div>
+              <div className="structure-toggle-row">
+                <button
+                  type="button"
+                  id="starter-structure-linear"
+                  className={`structure-opt-btn ${!starterIsCyoa ? 'active' : ''}`}
+                  onClick={() => setStarterIsCyoa(false)}
+                >
+                  <strong>Linear Book</strong>
+                  <span>Up to 20 pages, turn forward</span>
+                </button>
+                <button
+                  type="button"
+                  id="starter-structure-cyoa"
+                  className={`structure-opt-btn ${starterIsCyoa ? 'active' : ''}`}
+                  onClick={() => {
+                    setStarterIsCyoa(true);
+                    if (!starterButtonTheme) {
+                      setStarterButtonTheme(getDefaultChoiceButtonTheme(bp.bookType));
+                    }
+                  }}
+                >
+                  <strong><GitBranch size={13} /> Choose Your Own Adventure</strong>
+                  <span>Up to 100 pages · 7-page branching starter</span>
+                </button>
+              </div>
+              {starterIsCyoa && (
+                <div className="structure-theme-row">
+                  <label htmlFor="starter-button-theme">Starting Button Style (editable anytime)</label>
+                  <select
+                    id="starter-button-theme"
+                    className="select select-sm"
+                    value={starterButtonTheme ?? getDefaultChoiceButtonTheme(bp.bookType)}
+                    onChange={(e) => setStarterButtonTheme(e.target.value as ChoiceButtonTheme)}
+                  >
+                    {CHOICE_BUTTON_THEMES.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label} — {t.desc}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
             <div className="cover-fields-grid" style={{ marginTop: 12 }}>
               <div className="field">
                 <label htmlFor="starter-author-input">Author Name</label>
@@ -438,20 +582,29 @@ export function NewBookModal({
                   placeholder="e.g., Sam & Maya"
                 />
               </div>
-              <div className="field">
-                <label htmlFor="starter-pages-range">
-                  Story Pages: {starterPages} (+ Covers = {starterPages + 2} / 20)
-                </label>
-                <input
-                  id="starter-pages-range"
-                  type="range"
-                  min={2}
-                  max={MAX_INTERIOR_PAGES}
-                  value={starterPages}
-                  onChange={(e) => setStarterPages(Number(e.target.value))}
-                  style={{ accentColor: 'var(--primary)', marginTop: 6 }}
-                />
-              </div>
+              {!starterIsCyoa ? (
+                <div className="field">
+                  <label htmlFor="starter-pages-range">
+                    Story Pages: {starterPages} (+ Covers = {starterPages + 2} / 20)
+                  </label>
+                  <input
+                    id="starter-pages-range"
+                    type="range"
+                    min={2}
+                    max={MAX_INTERIOR_PAGES}
+                    value={starterPages}
+                    onChange={(e) => setStarterPages(Number(e.target.value))}
+                    style={{ accentColor: 'var(--primary)', marginTop: 6 }}
+                  />
+                </div>
+              ) : (
+                <div className="field">
+                  <label>Starter Branching Map</label>
+                  <div className="logic-helper-text" style={{ marginTop: 6 }}>
+                    Generates 7 linked story pages + 2 covers (9 / 100) with 3 endings &amp; a loop.
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="modal-footer">
@@ -515,7 +668,59 @@ export function NewBookModal({
               })}
             </div>
 
-            <div className="cover-fields-grid">
+            <div className="structure-picker-box" style={{ marginTop: 12 }}>
+              <div className="structure-picker-head">
+                <span className="hint-label">Book Structure (chosen at creation)</span>
+                <span className="structure-lock-note">Cannot switch Linear ↔ Branching later</span>
+              </div>
+              <div className="structure-toggle-row">
+                <button
+                  type="button"
+                  id="structure-linear"
+                  className={`structure-opt-btn ${!isCyoa ? 'active' : ''}`}
+                  onClick={() => {
+                    setIsCyoa(false);
+                    if (interiorPages > MAX_INTERIOR_PAGES) {
+                      setInteriorPages(MAX_INTERIOR_PAGES);
+                    }
+                  }}
+                >
+                  <strong>Linear Book</strong>
+                  <span>Up to 20 pages, turn forward</span>
+                </button>
+                <button
+                  type="button"
+                  id="structure-cyoa"
+                  className={`structure-opt-btn ${isCyoa ? 'active' : ''}`}
+                  onClick={() => {
+                    setIsCyoa(true);
+                    setChoiceButtonTheme(getDefaultChoiceButtonTheme(bookType));
+                  }}
+                >
+                  <strong><GitBranch size={13} /> Choose Your Own Adventure</strong>
+                  <span>Up to 100 pages · Branches, loops &amp; endings</span>
+                </button>
+              </div>
+              {isCyoa && (
+                <div className="structure-theme-row">
+                  <label htmlFor="blank-button-theme">Starting Button Style (editable anytime)</label>
+                  <select
+                    id="blank-button-theme"
+                    className="select select-sm"
+                    value={choiceButtonTheme}
+                    onChange={(e) => setChoiceButtonTheme(e.target.value as ChoiceButtonTheme)}
+                  >
+                    {CHOICE_BUTTON_THEMES.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label} — {t.desc}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div className="cover-fields-grid" style={{ marginTop: 12 }}>
               <div className="field">
                 <label htmlFor="new-title-input">Book Title</label>
                 <input
@@ -523,7 +728,7 @@ export function NewBookModal({
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g., The Brave Little Fox"
+                  placeholder={isCyoa ? 'e.g., Quest of the Two Doors' : 'e.g., The Brave Little Fox'}
                   autoFocus
                 />
               </div>
@@ -542,13 +747,13 @@ export function NewBookModal({
             <div className="field" style={{ marginTop: 12 }}>
               <label htmlFor="new-pages-range">
                 Starting Interior Pages: {interiorPages} (+ Front &amp; Back Covers ={' '}
-                {interiorPages + 2} / 20 total)
+                {interiorPages + 2} / {isCyoa ? 100 : 20} total)
               </label>
               <input
                 id="new-pages-range"
                 type="range"
-                min={1}
-                max={MAX_INTERIOR_PAGES}
+                min={isCyoa ? 2 : 1}
+                max={isCyoa ? 20 : MAX_INTERIOR_PAGES}
                 value={interiorPages}
                 onChange={(e) => setInteriorPages(Number(e.target.value))}
                 style={{ accentColor: 'var(--primary)' }}

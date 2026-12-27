@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  MAX_CHOICES_PER_PAGE,
   MAX_ITEMS_PER_PAGE,
-  MAX_PAGES,
   type BookType,
   type BubbleStyle,
   type CanvasItem,
+  type ChoiceButtonTheme,
   type ComicPanelLayout,
   type CustomAsset,
   type DrawSettings,
@@ -18,6 +19,13 @@ import {
 } from './types/storybook';
 import { BOOK_TYPES } from './data/bookTypes';
 import { BUBBLE_STYLES, SHAPE_CATALOG, WORDART_PRESETS } from './data/constants';
+import { cloneTemplateBook, type CyoaTemplateId } from './data/cyoaTemplates';
+import {
+  analyzeCyoaGraph,
+  computeAutoLayout,
+  getDefaultChoiceButtonTheme,
+  getMaxPagesForBook,
+} from './services/cyoaGraph';
 import {
   compressImageFile,
   deleteBook,
@@ -40,10 +48,13 @@ import { AssetDock, type DockTab } from './components/AssetDock';
 import { StoryCanvas } from './components/StoryCanvas';
 import { InspectorPanel } from './components/InspectorPanel';
 import { PageFilmstrip } from './components/PageFilmstrip';
+import { PageLogicPanel } from './components/PageLogicPanel';
+import { StoryMapView } from './components/StoryMapView';
 import {
   Brush,
   Download,
   FileText,
+  GitBranch,
   Image as ImageIcon,
   Layers,
   MessageSquare,
@@ -59,8 +70,8 @@ import { MobileNarrationPanel } from './components/MobileNarrationPanel';
 import { getPageDisplayLabel, type CoverEditField } from './components/PageRenderer';
 import { useDeviceLayout } from './hooks/useDeviceLayout';
 
-type AppMode = 'bookshelf' | 'editor' | 'reader';
-type MobileTab = DockTab | 'words' | 'edit' | 'pages';
+type AppMode = 'bookshelf' | 'editor' | 'map' | 'reader';
+type MobileTab = DockTab | 'words' | 'edit' | 'logic' | 'pages';
 
 function cloneBook(book: StoryBook): StoryBook {
   return JSON.parse(JSON.stringify(book)) as StoryBook;
@@ -71,9 +82,12 @@ function createBlankBook(opts: {
   author: string;
   bookType: BookType;
   interiorPages: number;
+  isCyoa?: boolean;
+  choiceButtonTheme?: ChoiceButtonTheme;
 }): StoryBook {
   const cfg = BOOK_TYPES[opts.bookType];
   const now = new Date().toISOString();
+  const isCyoa = Boolean(opts.isCyoa);
 
   const cover: StoryPage = {
     id: makeId('cover'),
@@ -90,7 +104,11 @@ function createBlankBook(opts: {
     narration: '',
     coverMeta: {
       title: opts.title,
-      subtitle: opts.bookType === 'retro-rpg' ? 'An 8-bit quest!' : 'An original story',
+      subtitle: isCyoa
+        ? 'Choose Your Own Adventure'
+        : opts.bookType === 'retro-rpg'
+          ? 'An 8-bit quest!'
+          : 'An original story',
       author: opts.author,
       textColor:
         opts.bookType === 'visual-novel' || opts.bookType === 'retro-rpg'
@@ -101,9 +119,10 @@ function createBlankBook(opts: {
     },
   };
 
-  const storyPages: StoryPage[] = Array.from({ length: opts.interiorPages }).map(() => ({
+  const storyPages: StoryPage[] = Array.from({ length: opts.interiorPages }).map((_, idx) => ({
     id: makeId('page'),
     role: 'story',
+    ...(isCyoa ? { pageTitle: idx === 0 ? 'The Beginning' : `Scene ${idx + 1}`, flowMode: 'continue' as const } : {}),
     background: { type: 'scene', sceneId: cfg.defaultBgId },
     ...(opts.bookType === 'comic-book' ? { panelLayout: 'split-v' as ComicPanelLayout } : {}),
     foregroundId: opts.bookType === 'retro-rpg' ? 'pixel-rpg-frame' : null,
@@ -142,15 +161,25 @@ function createBlankBook(opts: {
     },
   };
 
+  let allPages = [cover, ...storyPages, back];
+  if (isCyoa) {
+    const layout = computeAutoLayout(allPages);
+    allPages = allPages.map((p) => ({ ...p, mapPos: layout[p.id] }));
+  }
+
   return {
     id: makeId('book'),
     title: opts.title,
     author: opts.author,
     bookType: opts.bookType,
+    isCyoa,
+    choiceButtonTheme: isCyoa
+      ? (opts.choiceButtonTheme ?? getDefaultChoiceButtonTheme(opts.bookType))
+      : undefined,
     schemaVersion: 1,
     createdAt: now,
     updatedAt: now,
-    pages: [cover, ...storyPages, back],
+    pages: allPages,
   };
 }
 
@@ -173,7 +202,7 @@ export default function App() {
   const { isMobile, isTouch } = useDeviceLayout();
   const [dockTab, setDockTab] = useState<DockTab>('stickers');
   const [mobileTab, setMobileTab] = useState<MobileTab>('stickers');
-  const [newModalMode, setNewModalMode] = useState<'starter' | 'blank' | null>(null);
+  const [newModalMode, setNewModalMode] = useState<'starter' | 'blank' | 'templates' | null>(null);
   const [customAssets, setCustomAssets] = useState<CustomAsset[]>([]);
   const [recentStickerIds, setRecentStickerIds] = useState<string[]>(() =>
     getRecentStickerIds(),
@@ -227,6 +256,11 @@ export default function App() {
     activePage && selectedItemId
       ? activePage.items.find((i) => i.id === selectedItemId) ?? null
       : null;
+  const cyoaAnalysis = useMemo(
+    () => (activeBook?.isCyoa ? analyzeCyoaGraph(activeBook.pages) : null),
+    [activeBook],
+  );
+  const maxPagesForActiveBook = activeBook ? getMaxPagesForBook(activeBook) : 20;
 
   const scheduleSave = useCallback((book: StoryBook) => {
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
@@ -387,6 +421,9 @@ export default function App() {
     setHistoryPast([]);
     setHistoryFuture([]);
     setDrawSettings((d) => ({ ...d, active: false }));
+    if (!found.isCyoa) {
+      setMobileTab((t) => (t === 'logic' ? 'stickers' : t));
+    }
     setMode(targetMode);
   };
 
@@ -395,6 +432,8 @@ export default function App() {
     author: string;
     bookType: BookType;
     interiorPages: number;
+    isCyoa: boolean;
+    choiceButtonTheme?: ChoiceButtonTheme;
   }) => {
     const newBook = createBlankBook(opts);
     await saveBook(newBook);
@@ -406,7 +445,11 @@ export default function App() {
     setHistoryPast([]);
     setHistoryFuture([]);
     setMode('editor');
-    showToast(`Created "${newBook.title}"`);
+    showToast(
+      newBook.isCyoa
+        ? `Created CYOA "${newBook.title}" (up to 100 pages)`
+        : `Created "${newBook.title}"`,
+    );
   };
 
   const handleCreatePrebuiltBook = async (newBook: StoryBook) => {
@@ -420,6 +463,11 @@ export default function App() {
     setHistoryFuture([]);
     setMode('editor');
     showToast(`Built "${newBook.title}" — ready to customize!`);
+  };
+
+  const handleUseCyoaTemplate = async (templateId: CyoaTemplateId) => {
+    const cloned = cloneTemplateBook(templateId);
+    await handleCreatePrebuiltBook(cloned);
   };
 
   const handleDuplicateBook = async (bookId: string) => {
@@ -743,12 +791,55 @@ export default function App() {
     }));
   };
 
+  const handleUpdatePage = useCallback(
+    (pageId: string, patch: Partial<StoryPage>, commitHistory = true) => {
+      mutateActiveBook(
+        (book) => ({
+          ...book,
+          pages: book.pages.map((p) => (p.id === pageId ? { ...p, ...patch } : p)),
+        }),
+        commitHistory,
+      );
+    },
+    [mutateActiveBook],
+  );
+
+  const handleBatchUpdatePositions = useCallback(
+    (positions: Record<string, { x: number; y: number }>) => {
+      mutateActiveBook((book) => ({
+        ...book,
+        pages: book.pages.map((p) =>
+          positions[p.id] ? { ...p, mapPos: positions[p.id] } : p,
+        ),
+      }));
+      showToast('Auto-arranged Story Map');
+    },
+    [mutateActiveBook, showToast],
+  );
+
+  const handleUpdateChoiceButtonTheme = useCallback(
+    (nextTheme: ChoiceButtonTheme) => {
+      mutateActiveBook((book) => ({
+        ...book,
+        choiceButtonTheme: nextTheme,
+      }));
+      showToast('Updated choice button style');
+    },
+    [mutateActiveBook, showToast],
+  );
+
   const handleAddPage = () => {
-    if (!activeBook || activeBook.pages.length >= MAX_PAGES) return;
+    if (!activeBook || activeBook.pages.length >= maxPagesForActiveBook) return;
     const cfg = BOOK_TYPES[activeBook.bookType];
     const newPage: StoryPage = {
       id: makeId('page'),
       role: 'story',
+      ...(activeBook.isCyoa
+        ? {
+            pageTitle: `Scene ${activeBook.pages.filter((p) => p.role === 'story').length + 1}`,
+            flowMode: 'continue' as const,
+          }
+        : {}),
       background: { type: 'scene', sceneId: cfg.defaultBgId },
       ...(activeBook.bookType === 'comic-book'
         ? { panelLayout: 'split-v' as ComicPanelLayout }
@@ -776,8 +867,81 @@ export default function App() {
     showToast('Added new story page');
   };
 
+  const handleCreateLinkedPage = useCallback(
+    (sourcePageId: string, choiceId?: string, suggestedTitle?: string): string | null => {
+      if (!activeBook) return null;
+      if (activeBook.pages.length >= maxPagesForActiveBook) {
+        showToast(`Maximum ${maxPagesForActiveBook} pages reached`);
+        return null;
+      }
+      const source = activeBook.pages.find((p) => p.id === sourcePageId);
+      if (!source) return null;
+      const newPageId = makeId('page');
+      const storyCount = activeBook.pages.filter((p) => p.role === 'story').length;
+      const newTitle = suggestedTitle?.trim() || `Branch ${storyCount + 1}`;
+      const newPos = source.mapPos
+        ? { x: source.mapPos.x + 315, y: source.mapPos.y + ((source.choices?.length ?? 0) % 3) * 140 - 60 }
+        : undefined;
+
+      const newPage: StoryPage = {
+        id: newPageId,
+        role: 'story',
+        pageTitle: newTitle,
+        flowMode: 'continue',
+        background: JSON.parse(JSON.stringify(source.background)),
+        foregroundId: source.foregroundId,
+        foregroundOpacity: source.foregroundOpacity,
+        items: [],
+        narration: '',
+        speakerName:
+          activeBook.bookType === 'visual-novel' || activeBook.bookType === 'retro-rpg'
+            ? ''
+            : undefined,
+        ...(newPos ? { mapPos: newPos } : {}),
+      };
+
+      mutateActiveBook((book) => {
+        const updatedPages = book.pages.map((p) => {
+          if (p.id !== sourcePageId) return p;
+          if (choiceId) {
+            return {
+              ...p,
+              flowMode: 'choices' as const,
+              choices: (p.choices ?? []).map((c) =>
+                c.id === choiceId ? { ...c, targetPageId: newPageId } : c,
+              ),
+            };
+          }
+          const existing = p.choices ?? [];
+          if (existing.length >= MAX_CHOICES_PER_PAGE) return p;
+          return {
+            ...p,
+            flowMode: 'choices' as const,
+            choices: [
+              ...existing,
+              {
+                id: makeId('ch'),
+                label: newTitle,
+                targetPageId: newPageId,
+                style: 'primary' as const,
+              },
+            ],
+          };
+        });
+        const hasBackCover = updatedPages[updatedPages.length - 1]?.role === 'back-cover';
+        const insertAt = hasBackCover ? Math.max(0, updatedPages.length - 1) : updatedPages.length;
+        const nextPages = [...updatedPages];
+        nextPages.splice(insertAt, 0, newPage);
+        return { ...book, pages: nextPages };
+      });
+      showToast(`Created & linked "${newTitle}"`);
+      return newPageId;
+    },
+    [activeBook, maxPagesForActiveBook, mutateActiveBook, showToast],
+  );
+
   const handleAddCover = (role: 'front-cover' | 'back-cover') => {
-    if (!activeBook || activeBook.pages.length >= MAX_PAGES) return;
+    if (!activeBook || activeBook.pages.length >= maxPagesForActiveBook) return;
     if (activeBook.pages.some((p) => p.role === role)) return;
     const cfg = BOOK_TYPES[activeBook.bookType];
     const newCover: StoryPage =
@@ -797,7 +961,11 @@ export default function App() {
             narration: '',
             coverMeta: {
               title: activeBook.title,
-              subtitle: activeBook.bookType === 'retro-rpg' ? 'An 8-bit quest!' : 'An original story',
+              subtitle: activeBook.isCyoa
+                ? 'Choose Your Own Adventure'
+                : activeBook.bookType === 'retro-rpg'
+                  ? 'An 8-bit quest!'
+                  : 'An original story',
               author: activeBook.author,
               textColor:
                 activeBook.bookType === 'visual-novel' || activeBook.bookType === 'retro-rpg'
@@ -846,12 +1014,20 @@ export default function App() {
   };
 
   const handleDuplicatePage = () => {
-    if (!activeBook || !activePage || activePage.role !== 'story' || activeBook.pages.length >= MAX_PAGES) {
+    if (
+      !activeBook ||
+      !activePage ||
+      activePage.role !== 'story' ||
+      activeBook.pages.length >= maxPagesForActiveBook
+    ) {
       return;
     }
     const copy: StoryPage = {
       ...JSON.parse(JSON.stringify(activePage)),
       id: makeId('page'),
+      ...(activePage.mapPos
+        ? { mapPos: { x: activePage.mapPos.x + 36, y: activePage.mapPos.y + 36 } }
+        : {}),
     };
     mutateActiveBook((book) => {
       const idx = book.pages.findIndex((p) => p.id === activePage.id);
@@ -869,13 +1045,29 @@ export default function App() {
     if (!activeBook || !activePage || activeBook.pages.length <= 1) {
       return;
     }
-    const idx = activeBook.pages.findIndex((p) => p.id === activePage.id);
+    const deletedId = activePage.id;
+    const idx = activeBook.pages.findIndex((p) => p.id === deletedId);
     const deletedLabel = getPageDisplayLabel(activeBook.pages, idx);
-    const remaining = activeBook.pages.filter((p) => p.id !== activePage.id);
+    const remaining = activeBook.pages.filter((p) => p.id !== deletedId);
     const fallback = remaining[Math.min(idx, remaining.length - 1)] ?? remaining[0];
     mutateActiveBook((book) => ({
       ...book,
-      pages: book.pages.filter((p) => p.id !== activePage.id),
+      pages: book.pages
+        .filter((p) => p.id !== deletedId)
+        .map((p) => {
+          const cleanNext = p.nextPageId === deletedId ? undefined : p.nextPageId;
+          const cleanChoices = p.choices?.map((c) =>
+            c.targetPageId === deletedId ? { ...c, targetPageId: null } : c,
+          );
+          if (cleanNext === p.nextPageId && !p.choices?.some((c) => c.targetPageId === deletedId)) {
+            return p;
+          }
+          return {
+            ...p,
+            nextPageId: cleanNext,
+            ...(cleanChoices ? { choices: cleanChoices } : {}),
+          };
+        }),
     }));
     setActivePageId(fallback.id);
     setSelectedItemId(null);
@@ -926,9 +1118,9 @@ export default function App() {
     setCustomAssets((prev) => prev.filter((a) => a.id !== assetId));
   };
 
-  // Global editor keyboard shortcuts
+  // Global editor & story map keyboard shortcuts
   useEffect(() => {
-    if (mode !== 'editor') return;
+    if (mode !== 'editor' && mode !== 'map') return;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
@@ -946,14 +1138,19 @@ export default function App() {
           e.preventDefault();
           handleRedo();
         }
-      } else if (e.key === 'Escape') {
+      } else if (mode === 'editor' && e.key === 'Escape') {
         if (drawSettings.active) {
           setDrawSettings((d) => ({ ...d, active: false }));
         } else {
           setSelectedItemId(null);
           setBackgroundSelected(false);
         }
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedItemId && !isInput) {
+      } else if (
+        mode === 'editor' &&
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        selectedItemId &&
+        !isInput
+      ) {
         e.preventDefault();
         handleDeleteItem(selectedItemId);
       }
@@ -1000,6 +1197,7 @@ export default function App() {
                 onOpenReader={(id) => openBook(id, 'reader')}
                 onNewBook={() => setNewModalMode('blank')}
                 onOpenStarter={() => setNewModalMode('starter')}
+                onUseCyoaTemplate={(templateId) => void handleUseCyoaTemplate(templateId)}
                 onImportJson={() => importInputRef.current?.click()}
                 onDuplicate={(id) => void handleDuplicateBook(id)}
                 onExport={exportBookToJson}
@@ -1018,6 +1216,7 @@ export default function App() {
               isMobile={isMobile}
               onThemeChange={handleThemeChange}
               onGoBookshelf={() => setMode('bookshelf')}
+              onGoMap={activeBook.isCyoa ? () => setMode('map') : undefined}
               onGoReader={() => {
                 setSelectedItemId(null);
                 setDrawSettings((d) => ({ ...d, active: false }));
@@ -1217,12 +1416,36 @@ export default function App() {
                     </div>
                   )}
 
+                  {mobileTab === 'logic' && activeBook.isCyoa && (
+                    <div className="mobile-inspector-wrap">
+                      <PageLogicPanel
+                        book={activeBook}
+                        page={activePage}
+                        isMobile={true}
+                        onUpdatePage={handleUpdatePage}
+                        onSelectPage={(id) => {
+                          setActivePageId(id);
+                          setSelectedItemId(null);
+                          setBackgroundSelected(false);
+                          setActiveComicPanel(0);
+                        }}
+                        onCreateLinkedPage={handleCreateLinkedPage}
+                        onUpdateChoiceButtonTheme={handleUpdateChoiceButtonTheme}
+                        onOpenMap={() => setMode('map')}
+                      />
+                    </div>
+                  )}
+
                   {mobileTab === 'pages' && (
                     <div className="mobile-pages-panel">
                       <PageFilmstrip
                         pages={activeBook.pages}
                         bookType={activeBook.bookType}
                         activePageId={activePage.id}
+                        maxPages={maxPagesForActiveBook}
+                        isCyoa={Boolean(activeBook.isCyoa)}
+                        orphanPageIds={cyoaAnalysis?.orphanPageIds}
+                        brokenChoicePageIds={cyoaAnalysis?.brokenChoicePageIds}
                         onSelectPage={(id) => {
                           setActivePageId(id);
                           setSelectedItemId(null);
@@ -1266,15 +1489,29 @@ export default function App() {
                   aria-label="Mobile studio tools"
                 >
                   {[
-                    { id: 'stickers' as const, label: 'Stickers', icon: Smile },
-                    { id: 'scenes' as const, label: 'Scenes', icon: ImageIcon },
-                    { id: 'shapes' as const, label: 'Shapes', icon: Shapes },
-                    { id: 'text' as const, label: 'Bubbles', icon: MessageSquare },
-                    { id: 'draw' as const, label: 'Draw', icon: Brush },
-                    { id: 'words' as const, label: 'Words', icon: FileText },
+                    { id: 'stickers' as const, label: 'Stickers', icon: Smile, badge: false },
+                    { id: 'scenes' as const, label: 'Scenes', icon: ImageIcon, badge: false },
+                    { id: 'shapes' as const, label: 'Shapes', icon: Shapes, badge: false },
+                    { id: 'text' as const, label: 'Bubbles', icon: MessageSquare, badge: false },
+                    { id: 'draw' as const, label: 'Draw', icon: Brush, badge: false },
+                    { id: 'words' as const, label: 'Words', icon: FileText, badge: false },
                     { id: 'edit' as const, label: 'Edit', icon: SlidersHorizontal, badge: Boolean(selectedItem || backgroundSelected) },
-                    { id: 'pages' as const, label: 'Pages', icon: Layers },
-                    { id: 'uploads' as const, label: 'Uploads', icon: Upload },
+                    ...(activeBook.isCyoa
+                      ? [
+                          {
+                            id: 'logic' as const,
+                            label: 'Logic',
+                            icon: GitBranch,
+                            badge: Boolean(
+                              cyoaAnalysis &&
+                                (cyoaAnalysis.orphanPageIds.has(activePage.id) ||
+                                  cyoaAnalysis.brokenChoicePageIds.has(activePage.id)),
+                            ),
+                          },
+                        ]
+                      : []),
+                    { id: 'pages' as const, label: 'Pages', icon: Layers, badge: false },
+                    { id: 'uploads' as const, label: 'Uploads', icon: Upload, badge: false },
                   ].map((item) => {
                     const Icon = item.icon;
                     const active = mobileTab === item.id;
@@ -1389,6 +1626,7 @@ export default function App() {
                   />
 
                   <InspectorPanel
+                    book={activeBook}
                     page={activePage}
                     bookType={activeBook.bookType}
                     selectedItem={selectedItem}
@@ -1443,6 +1681,16 @@ export default function App() {
                         ),
                       }))
                     }
+                    onUpdatePage={handleUpdatePage}
+                    onSelectPage={(id) => {
+                      setActivePageId(id);
+                      setSelectedItemId(null);
+                      setBackgroundSelected(false);
+                      setActiveComicPanel(0);
+                    }}
+                    onCreateLinkedPage={handleCreateLinkedPage}
+                    onUpdateChoiceButtonTheme={handleUpdateChoiceButtonTheme}
+                    onOpenMap={() => setMode('map')}
                   />
                 </div>
 
@@ -1450,6 +1698,10 @@ export default function App() {
                   pages={activeBook.pages}
                   bookType={activeBook.bookType}
                   activePageId={activePage.id}
+                  maxPages={maxPagesForActiveBook}
+                  isCyoa={Boolean(activeBook.isCyoa)}
+                  orphanPageIds={cyoaAnalysis?.orphanPageIds}
+                  brokenChoicePageIds={cyoaAnalysis?.brokenChoicePageIds}
                   onSelectPage={(id) => {
                     setActivePageId(id);
                     setSelectedItemId(null);
@@ -1467,6 +1719,39 @@ export default function App() {
           </div>
         )}
 
+        {mode === 'map' && activeBook && activePage && (
+          <div className="story-map-shell">
+            <TopBar
+              mode="map"
+              book={activeBook}
+              theme={theme}
+              isMobile={isMobile}
+              onThemeChange={handleThemeChange}
+              onGoBookshelf={() => setMode('bookshelf')}
+              onGoEditor={() => setMode('editor')}
+              onGoReader={() => setMode('reader')}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              canUndo={historyPast.length > 0}
+              canRedo={historyFuture.length > 0}
+            />
+            <StoryMapView
+              book={activeBook}
+              activePageId={activePage.id}
+              onSelectAndEditPage={(id) => {
+                setActivePageId(id);
+                setSelectedItemId(null);
+                setBackgroundSelected(false);
+                setMode('editor');
+              }}
+              onUpdatePage={handleUpdatePage}
+              onBatchUpdatePositions={handleBatchUpdatePositions}
+              onCreateLinkedPage={handleCreateLinkedPage}
+              onAddStandalonePage={handleAddPage}
+            />
+          </div>
+        )}
+
         {mode === 'reader' && activeBook && (
           <div className="reader-shell">
             <TopBar
@@ -1477,6 +1762,7 @@ export default function App() {
               onThemeChange={handleThemeChange}
               onGoBookshelf={() => setMode('bookshelf')}
               onGoEditor={() => setMode('editor')}
+              onGoMap={activeBook.isCyoa ? () => setMode('map') : undefined}
               onPrint={() => window.print()}
             />
             <BookReader

@@ -2,6 +2,8 @@ import {
   ArrowLeft,
   BookOpen,
   Download,
+  GitBranch,
+  Map as MapIcon,
   Moon,
   Pencil,
   Printer,
@@ -17,13 +19,14 @@ import { BOOK_TYPES } from '../data/bookTypes';
 import { ThemeSwitcher } from './ThemeSwitcher';
 
 interface TopBarProps {
-  mode: 'bookshelf' | 'editor' | 'reader';
+  mode: 'bookshelf' | 'editor' | 'map' | 'reader';
   book: StoryBook | null;
   theme: StudioTheme;
   isMobile?: boolean;
   onThemeChange: (t: StudioTheme) => void;
   onGoBookshelf: () => void;
   onGoEditor?: () => void;
+  onGoMap?: () => void;
   onGoReader?: () => void;
   onTitleChange?: (title: string) => void;
   onUndo?: () => void;
@@ -56,6 +59,7 @@ export function TopBar({
   onThemeChange,
   onGoBookshelf,
   onGoEditor,
+  onGoMap,
   onGoReader,
   onTitleChange,
   onUndo,
@@ -69,6 +73,7 @@ export function TopBar({
 }: TopBarProps) {
   const typeConfig = book ? BOOK_TYPES[book.bookType] : null;
   const ActiveThemeIcon = THEME_ICON[theme];
+  const isCyoa = Boolean(book?.isCyoa);
 
   return (
     <header className={`topbar ${isMobile ? 'is-mobile' : ''}`}>
@@ -113,7 +118,7 @@ export function TopBar({
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
-                  maxWidth: isMobile ? 170 : 260,
+                  maxWidth: isMobile ? 150 : 260,
                 }}
               >
                 {book?.title}
@@ -122,12 +127,18 @@ export function TopBar({
             {typeConfig && !isMobile && (
               <span className="book-type-badge hide-narrow">{typeConfig.shortLabel}</span>
             )}
+            {isCyoa && !isMobile && (
+              <span className="cyoa-badge hide-narrow" title="Choose Your Own Adventure (up to 100 pages)">
+                <GitBranch size={11} />
+                CYOA
+              </span>
+            )}
           </>
         )}
       </div>
 
       <div className="topbar-group" style={{ flexShrink: 0 }}>
-        {mode === 'editor' && (
+        {(mode === 'editor' || mode === 'map') && (
           <>
             <button
               type="button"
@@ -197,6 +208,18 @@ export function TopBar({
 
         {mode === 'editor' && (
           <>
+            {isCyoa && onGoMap && (
+              <button
+                type="button"
+                id="btn-story-map"
+                className="btn btn-sm btn-secondary"
+                onClick={onGoMap}
+                title="Open visual branching Story Map"
+              >
+                <MapIcon size={14} />
+                {!isMobile && <span className="hide-narrow">Map</span>}
+              </button>
+            )}
             {!isMobile && (
               <>
                 <button
@@ -233,8 +256,42 @@ export function TopBar({
           </>
         )}
 
+        {mode === 'map' && (
+          <>
+            <button
+              type="button"
+              id="btn-back-to-editor"
+              className="btn btn-sm"
+              onClick={onGoEditor}
+            >
+              <Pencil size={14} />
+              <span>{isMobile ? 'Edit' : 'Edit Page'}</span>
+            </button>
+            <button
+              type="button"
+              id="btn-read-book"
+              className="btn btn-sm btn-primary"
+              onClick={onGoReader}
+            >
+              <BookOpen size={15} />
+              <span>{isMobile ? 'Read' : 'Read Book'}</span>
+            </button>
+          </>
+        )}
+
         {mode === 'reader' && (
           <>
+            {isCyoa && onGoMap && !isMobile && (
+              <button
+                type="button"
+                id="btn-story-map"
+                className="btn btn-sm"
+                onClick={onGoMap}
+              >
+                <MapIcon size={14} />
+                <span className="hide-narrow">Map</span>
+              </button>
+            )}
             {!isMobile && (
               <button
                 type="button"

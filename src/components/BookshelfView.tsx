@@ -1,6 +1,8 @@
-import { BookOpen, Copy, Download, Pencil, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
+import { BookOpen, Copy, Download, GitBranch, Pencil, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
 import type { StoryBook } from '../types/storybook';
 import { BOOK_TYPES } from '../data/bookTypes';
+import { CYOA_TEMPLATES, type CyoaTemplateId } from '../data/cyoaTemplates';
+import { getMaxPagesForBook } from '../services/cyoaGraph';
 import { PageRenderer } from './PageRenderer';
 
 interface BookshelfViewProps {
@@ -9,6 +11,7 @@ interface BookshelfViewProps {
   onOpenReader: (bookId: string) => void;
   onNewBook: () => void;
   onOpenStarter: () => void;
+  onUseCyoaTemplate: (templateId: CyoaTemplateId) => void;
   onImportJson: () => void;
   onDuplicate: (bookId: string) => void;
   onExport: (book: StoryBook) => void;
@@ -21,6 +24,7 @@ export function BookshelfView({
   onOpenReader,
   onNewBook,
   onOpenStarter,
+  onUseCyoaTemplate,
   onImportJson,
   onDuplicate,
   onExport,
@@ -33,8 +37,8 @@ export function BookshelfView({
           <div>
             <h1>My Bookshelf</h1>
             <p>
-              Craft picture books, read-alongs, visual novels, and comic books with 1,100+ tagged
-              stickers, custom scenes, shapes, arrows, and freehand drawing.
+              Craft picture books, read-alongs, visual novels, comic books, and branching
+              Choose Your Own Adventure quests with 1,100+ tagged stickers, pixel art, and custom scenes.
             </p>
           </div>
           <div className="bookshelf-actions">
@@ -62,6 +66,51 @@ export function BookshelfView({
             </button>
           </div>
         </div>
+
+        {/* Clearly badged Choose Your Own Adventure Templates strip */}
+        <section className="cyoa-templates-strip" aria-label="Choose Your Own Adventure Templates">
+          <div className="cyoa-templates-head">
+            <span className="cyoa-badge">
+              <GitBranch size={11} />
+              Choose Your Own Adventure
+            </span>
+            <h2>Start from a Branching Template</h2>
+            <span className="cyoa-templates-sub">
+              Up to 100 pages · Converging paths · Multiple endings · Editable button styles
+            </span>
+          </div>
+          <div className="cyoa-templates-grid">
+            {CYOA_TEMPLATES.map((tpl) => {
+              const typeConfig = BOOK_TYPES[tpl.bookType];
+              return (
+                <div key={tpl.id} className="cyoa-template-card">
+                  <div className="cyoa-template-top">
+                    <span className="cyoa-template-emoji">{tpl.emoji}</span>
+                    <div className="cyoa-template-meta">
+                      <div className="cyoa-template-badges">
+                        <span className="cyoa-badge-sm">CYOA</span>
+                        <span className="book-type-badge">{typeConfig.shortLabel}</span>
+                      </div>
+                      <h3>{tpl.title}</h3>
+                    </div>
+                  </div>
+                  <p>{tpl.tagline}</p>
+                  <div className="cyoa-template-footer">
+                    <span>{tpl.endingsCount} endings · {tpl.pageCount} pages</span>
+                    <button
+                      type="button"
+                      id={`btn-shelf-template-${tpl.id}`}
+                      className="btn btn-sm btn-primary"
+                      onClick={() => onUseCyoaTemplate(tpl.id)}
+                    >
+                      Use Template
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
 
         <div className="books-grid">
           <div className="new-book-tile-group">
@@ -91,6 +140,7 @@ export function BookshelfView({
           {books.map((book) => {
             const cover = book.pages[0];
             const typeConfig = BOOK_TYPES[book.bookType];
+            const maxPages = getMaxPagesForBook(book);
             return (
               <article key={book.id} className="book-card">
                 <div
@@ -113,9 +163,17 @@ export function BookshelfView({
                 </h2>
 
                 <div className="book-card-meta">
-                  <span className="book-type-badge">{typeConfig.shortLabel}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                    <span className="book-type-badge">{typeConfig.shortLabel}</span>
+                    {book.isCyoa && (
+                      <span className="cyoa-badge-sm" title="Choose Your Own Adventure">
+                        <GitBranch size={9} />
+                        CYOA
+                      </span>
+                    )}
+                  </div>
                   <span>
-                    {book.pages.length} / 20 pages
+                    {book.pages.length} / {maxPages} pages
                   </span>
                 </div>
 
