@@ -1,4 +1,6 @@
+import { Dices } from 'lucide-react';
 import { BOOK_TYPES } from '../data/bookTypes';
+import { pickRandomHex } from '../services/svgColorUtils';
 import type { BookType, StoryPage } from '../types/storybook';
 
 interface MobileNarrationPanelProps {
@@ -86,18 +88,38 @@ export function MobileNarrationPanel({
               </div>
               <div className="field">
                 <label htmlFor="m-cover-color">Color</label>
-                <input
-                  id="m-cover-color"
-                  type="color"
-                  value={page.coverMeta.textColor}
-                  onChange={(e) =>
-                    onUpdatePageMeta({
-                      coverMeta: { ...page.coverMeta!, textColor: e.target.value },
-                    })
-                  }
-                  onBlur={() => onCommitHistory?.()}
-                  style={{ width: 38, height: 34, border: 'none', padding: 0, background: 'none' }}
-                />
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input
+                    id="m-cover-color"
+                    type="color"
+                    value={page.coverMeta.textColor}
+                    onChange={(e) =>
+                      onUpdatePageMeta({
+                        coverMeta: { ...page.coverMeta!, textColor: e.target.value },
+                      })
+                    }
+                    onBlur={() => onCommitHistory?.()}
+                    style={{ width: 38, height: 34, border: 'none', padding: 0, background: 'none' }}
+                  />
+                  <button
+                    type="button"
+                    id="m-btn-randomize-cover-color"
+                    className="btn btn-sm btn-icon"
+                    title="Randomize cover text color"
+                    aria-label="Randomize cover text color"
+                    onClick={() => {
+                      onUpdatePageMeta({
+                        coverMeta: {
+                          ...page.coverMeta!,
+                          textColor: pickRandomHex([page.coverMeta!.textColor]),
+                        },
+                      });
+                      onCommitHistory?.();
+                    }}
+                  >
+                    <Dices size={13} />
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -161,7 +183,7 @@ export function MobileNarrationPanel({
               />
               Barcode
             </label>
-            <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13, fontWeight: 600 }}>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13, fontWeight: 600 }}>
               <input
                 id="m-back-color"
                 type="color"
@@ -174,8 +196,26 @@ export function MobileNarrationPanel({
                 onBlur={() => onCommitHistory?.()}
                 style={{ width: 32, height: 28, border: 'none', padding: 0, background: 'none' }}
               />
-              Color
-            </label>
+              <span>Color</span>
+              <button
+                type="button"
+                id="m-btn-randomize-back-color"
+                className="btn btn-sm btn-icon"
+                title="Randomize back cover text color"
+                aria-label="Randomize back cover text color"
+                onClick={() => {
+                  onUpdatePageMeta({
+                    backCoverMeta: {
+                      ...page.backCoverMeta!,
+                      textColor: pickRandomHex([page.backCoverMeta!.textColor]),
+                    },
+                  });
+                  onCommitHistory?.();
+                }}
+              >
+                <Dices size={13} />
+              </button>
+            </div>
           </div>
         </>
       )}

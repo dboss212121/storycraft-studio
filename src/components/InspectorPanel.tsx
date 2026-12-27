@@ -46,6 +46,9 @@ import {
   getSceneColors,
   hasActiveColorOverrides,
   normalizeToHex6,
+  pickRandomColorPair,
+  pickRandomDialogueColors,
+  pickRandomHex,
 } from '../services/svgColorUtils';
 import { getItemDisplayName, sortCanvasItems } from './PageRenderer';
 import { StickerImage } from './StickerImage';
@@ -771,6 +774,25 @@ export function InspectorPanel({
                     onBlur={() => onCommitHistory?.()}
                   />
                 </div>
+                <button
+                  type="button"
+                  id="btn-randomize-shape-colors"
+                  className="btn btn-sm btn-secondary"
+                  style={{ width: '100%' }}
+                  onClick={() => {
+                    const pair = pickRandomColorPair([selectedItem.strokeColor]);
+                    onUpdateItem(
+                      selectedItem.id,
+                      selectedItem.fillColor === 'transparent'
+                        ? { strokeColor: pair.secondary }
+                        : { fillColor: pair.primary, strokeColor: pair.secondary },
+                      true,
+                    );
+                  }}
+                >
+                  <Dices size={13} />
+                  Randomize Colors
+                </button>
               </div>
             )}
 
@@ -867,6 +889,25 @@ export function InspectorPanel({
                     </button>
                   ))}
                 </div>
+                <button
+                  type="button"
+                  id="btn-randomize-drawing-colors"
+                  className="btn btn-sm btn-secondary"
+                  style={{ width: '100%' }}
+                  onClick={() => {
+                    const pair = pickRandomColorPair([selectedItem.strokeColor]);
+                    onUpdateItem(
+                      selectedItem.id,
+                      selectedItem.fillColor === 'transparent'
+                        ? { strokeColor: pair.secondary }
+                        : { fillColor: pair.primary, strokeColor: pair.secondary },
+                      true,
+                    );
+                  }}
+                >
+                  <Dices size={13} />
+                  Randomize Colors
+                </button>
               </div>
             )}
 
@@ -989,6 +1030,18 @@ export function InspectorPanel({
                     />
                   </div>
                 </div>
+                <button
+                  type="button"
+                  id="btn-randomize-dialogue-colors"
+                  className="btn btn-sm btn-secondary"
+                  style={{ width: '100%' }}
+                  onClick={() =>
+                    onUpdateItem(selectedItem.id, pickRandomDialogueColors(), true)
+                  }
+                >
+                  <Dices size={13} />
+                  Randomize Colors
+                </button>
               </div>
             )}
 
@@ -1079,6 +1132,23 @@ export function InspectorPanel({
                     />
                   </div>
                 </div>
+                <button
+                  type="button"
+                  id="btn-randomize-wordart-colors"
+                  className="btn btn-sm btn-secondary"
+                  style={{ width: '100%' }}
+                  onClick={() => {
+                    const pair = pickRandomColorPair([selectedItem.fillColor]);
+                    onUpdateItem(
+                      selectedItem.id,
+                      { fillColor: pair.primary, strokeColor: pair.secondary },
+                      true,
+                    );
+                  }}
+                >
+                  <Dices size={13} />
+                  Randomize Colors
+                </button>
               </div>
             )}
 
@@ -1204,6 +1274,22 @@ export function InspectorPanel({
                       <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>
                         {(normalizeToHex6(activeBg.color) ?? '#FFFDF8')}
                       </span>
+                      <button
+                        type="button"
+                        id="btn-randomize-solid-bg"
+                        className="btn btn-sm btn-secondary"
+                        style={{ marginLeft: 'auto' }}
+                        onClick={() => {
+                          onUpdateBackground(
+                            { ...activeBg, color: pickRandomHex([activeBg.color ?? '']) },
+                            comicLayout ? effectivePanelIdx : undefined,
+                          );
+                          onCommitHistory?.();
+                        }}
+                      >
+                        <Dices size={13} />
+                        Randomize
+                      </button>
                     </div>
                     <div className="swatch-grid">
                       {COLOR_SWATCHES.slice(0, 16).map((hex) => (
@@ -1277,6 +1363,30 @@ export function InspectorPanel({
                         />
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      id="btn-randomize-gradient-bg"
+                      className="btn btn-sm btn-secondary"
+                      style={{ width: '100%' }}
+                      onClick={() => {
+                        const pair = pickRandomColorPair();
+                        const angles = [0, 45, 90, 135, 180, 225, 270, 315];
+                        const nextAngle = angles[Math.floor(Math.random() * angles.length)];
+                        onUpdateBackground(
+                          {
+                            ...activeBg,
+                            gradientFrom: pair.primary,
+                            gradientTo: pair.secondary,
+                            gradientAngle: nextAngle,
+                          },
+                          comicLayout ? effectivePanelIdx : undefined,
+                        );
+                        onCommitHistory?.();
+                      }}
+                    >
+                      <Dices size={13} />
+                      Randomize Gradient
+                    </button>
                   </div>
                 )}
 

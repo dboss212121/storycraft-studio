@@ -21,7 +21,12 @@ import {
 import { BOOK_TYPES, getComicLayout } from '../data/bookTypes';
 import { BACKGROUND_SCENE_MAP } from '../data/backgroundsCatalog';
 import { getStickerColors } from '../services/stickerCache';
-import { generateRandomColorOverrides } from '../services/svgColorUtils';
+import {
+  generateRandomColorOverrides,
+  pickRandomColorPair,
+  pickRandomDialogueColors,
+  pickRandomHex,
+} from '../services/svgColorUtils';
 import {
   PageRenderer,
   getItemDisplayName,
@@ -779,7 +784,7 @@ export function StoryCanvas({
                       }}
                       onPointerDown={(e) => e.stopPropagation()}
                     >
-                      {selectedItem.kind === 'sticker' && !selectedItem.isCustomUpload && (
+                      {!(selectedItem.kind === 'sticker' && selectedItem.isCustomUpload) && (
                         <button
                           type="button"
                           id="quickbar-randomize-colors"
@@ -787,11 +792,31 @@ export function StoryCanvas({
                           title="Randomize colors!"
                           aria-label="Randomize colors"
                           onClick={() => {
-                            const colors = getStickerColors(selectedItem.src);
-                            if (colors.length > 0) {
+                            if (selectedItem.kind === 'sticker') {
+                              const colors = getStickerColors(selectedItem.src);
+                              if (colors.length > 0) {
+                                onUpdateItem(
+                                  selectedItem.id,
+                                  { colorOverrides: generateRandomColorOverrides(colors) },
+                                  true,
+                                );
+                              }
+                            } else if (selectedItem.kind === 'dialogue') {
+                              onUpdateItem(selectedItem.id, pickRandomDialogueColors(), true);
+                            } else if (selectedItem.kind === 'wordart') {
+                              const pair = pickRandomColorPair([selectedItem.fillColor]);
                               onUpdateItem(
                                 selectedItem.id,
-                                { colorOverrides: generateRandomColorOverrides(colors) },
+                                { fillColor: pair.primary, strokeColor: pair.secondary },
+                                true,
+                              );
+                            } else if (selectedItem.kind === 'shape' || selectedItem.kind === 'drawing') {
+                              const pair = pickRandomColorPair([selectedItem.strokeColor]);
+                              onUpdateItem(
+                                selectedItem.id,
+                                selectedItem.fillColor === 'transparent'
+                                  ? { strokeColor: pair.secondary }
+                                  : { fillColor: pair.primary, strokeColor: pair.secondary },
                                 true,
                               );
                             }
@@ -845,7 +870,7 @@ export function StoryCanvas({
             <div className="mobile-qs-top">
               <span className="mobile-qs-name">{getItemDisplayName(selectedItem)}</span>
               <div className="mobile-qs-actions">
-                {selectedItem.kind === 'sticker' && !selectedItem.isCustomUpload && (
+                {!(selectedItem.kind === 'sticker' && selectedItem.isCustomUpload) && (
                   <button
                     type="button"
                     id="mobile-qs-randomize-btn"
@@ -854,11 +879,31 @@ export function StoryCanvas({
                     title="Randomize colors!"
                     aria-label="Randomize colors"
                     onClick={() => {
-                      const colors = getStickerColors(selectedItem.src);
-                      if (colors.length > 0) {
+                      if (selectedItem.kind === 'sticker') {
+                        const colors = getStickerColors(selectedItem.src);
+                        if (colors.length > 0) {
+                          onUpdateItem(
+                            selectedItem.id,
+                            { colorOverrides: generateRandomColorOverrides(colors) },
+                            true,
+                          );
+                        }
+                      } else if (selectedItem.kind === 'dialogue') {
+                        onUpdateItem(selectedItem.id, pickRandomDialogueColors(), true);
+                      } else if (selectedItem.kind === 'wordart') {
+                        const pair = pickRandomColorPair([selectedItem.fillColor]);
                         onUpdateItem(
                           selectedItem.id,
-                          { colorOverrides: generateRandomColorOverrides(colors) },
+                          { fillColor: pair.primary, strokeColor: pair.secondary },
+                          true,
+                        );
+                      } else if (selectedItem.kind === 'shape' || selectedItem.kind === 'drawing') {
+                        const pair = pickRandomColorPair([selectedItem.strokeColor]);
+                        onUpdateItem(
+                          selectedItem.id,
+                          selectedItem.fillColor === 'transparent'
+                            ? { strokeColor: pair.secondary }
+                            : { fillColor: pair.primary, strokeColor: pair.secondary },
                           true,
                         );
                       }
@@ -1053,23 +1098,43 @@ export function StoryCanvas({
                   </div>
                   <div className="field">
                     <label>Text Color</label>
-                    <input
-                      type="color"
-                      value={page.coverMeta.textColor}
-                      onChange={(e) =>
-                        onUpdatePageMeta({
-                          coverMeta: { ...page.coverMeta!, textColor: e.target.value },
-                        })
-                      }
-                      onBlur={() => onCommitHistory()}
-                      style={{
-                        width: 40,
-                        height: 34,
-                        border: 'none',
-                        padding: 0,
-                        background: 'none',
-                      }}
-                    />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <input
+                        type="color"
+                        value={page.coverMeta.textColor}
+                        onChange={(e) =>
+                          onUpdatePageMeta({
+                            coverMeta: { ...page.coverMeta!, textColor: e.target.value },
+                          })
+                        }
+                        onBlur={() => onCommitHistory()}
+                        style={{
+                          width: 40,
+                          height: 34,
+                          border: 'none',
+                          padding: 0,
+                          background: 'none',
+                        }}
+                      />
+                      <button
+                        type="button"
+                        id="btn-randomize-cover-text-color"
+                        className="btn btn-sm btn-icon"
+                        title="Randomize cover text color"
+                        aria-label="Randomize cover text color"
+                        onClick={() => {
+                          onUpdatePageMeta({
+                            coverMeta: {
+                              ...page.coverMeta!,
+                              textColor: pickRandomHex([page.coverMeta!.textColor]),
+                            },
+                          });
+                          onCommitHistory();
+                        }}
+                      >
+                        <Dices size={13} />
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1157,24 +1222,45 @@ export function StoryCanvas({
                     />
                     Barcode
                   </label>
-                  <input
-                    type="color"
-                    value={page.backCoverMeta.textColor}
-                    onChange={(e) =>
-                      onUpdatePageMeta({
-                        backCoverMeta: { ...page.backCoverMeta!, textColor: e.target.value },
-                      })
-                    }
-                    onBlur={() => onCommitHistory()}
-                    title="Back cover text color"
-                    style={{
-                      width: 32,
-                      height: 28,
-                      border: 'none',
-                      padding: 0,
-                      background: 'none',
-                    }}
-                  />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <input
+                      type="color"
+                      value={page.backCoverMeta.textColor}
+                      onChange={(e) =>
+                        onUpdatePageMeta({
+                          backCoverMeta: { ...page.backCoverMeta!, textColor: e.target.value },
+                        })
+                      }
+                      onBlur={() => onCommitHistory()}
+                      title="Back cover text color"
+                      style={{
+                        width: 32,
+                        height: 28,
+                        border: 'none',
+                        padding: 0,
+                        background: 'none',
+                      }}
+                    />
+                    <button
+                      type="button"
+                      id="btn-randomize-back-text-color"
+                      className="btn btn-sm btn-icon"
+                      style={{ width: 28, height: 28 }}
+                      title="Randomize back cover text color"
+                      aria-label="Randomize back cover text color"
+                      onClick={() => {
+                        onUpdatePageMeta({
+                          backCoverMeta: {
+                            ...page.backCoverMeta!,
+                            textColor: pickRandomHex([page.backCoverMeta!.textColor]),
+                          },
+                        });
+                        onCommitHistory();
+                      }}
+                    >
+                      <Dices size={13} />
+                    </button>
+                  </div>
                 </div>
               </div>
             </>

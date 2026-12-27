@@ -3188,6 +3188,20 @@ button {
   gap: 2px;
 }
 
+.page-logic-panel.is-mobile {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px 14px 32px;
+  gap: 12px;
+}
+
+.page-logic-panel.is-mobile .logic-warning-box {
+  margin: 4px 0;
+}
+
 .logic-section-head {
   display: flex;
   align-items: center;

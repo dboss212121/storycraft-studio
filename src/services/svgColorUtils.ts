@@ -245,3 +245,69 @@ export function generateRandomColorOverrides(colors: string[]): Record<string, s
 
   return overrides;
 }
+
+function hexRelativeLuminance(hex: string): number {
+  const norm = normalizeToHex6(hex);
+  if (!norm) return 0.5;
+  const r = parseInt(norm.slice(1, 3), 16) / 255;
+  const g = parseInt(norm.slice(3, 5), 16) / 255;
+  const b = parseInt(norm.slice(5, 7), 16) / 255;
+  const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+/**
+ * Pick a single random vibrant hex color, excluding any specified colors.
+ */
+export function pickRandomHex(exclude: string[] = []): string {
+  const blocked = new Set(
+    exclude.map((c) => normalizeToHex6(c)).filter((c): c is string => Boolean(c)),
+  );
+  const candidates = WACKY_COLOR_POOL.filter((c) => !blocked.has(c.toUpperCase()));
+  if (candidates.length > 0) {
+    return candidates[Math.floor(Math.random() * candidates.length)].toUpperCase();
+  }
+  for (let i = 0; i < 10; i++) {
+    const pick = randomBrightHex();
+    if (!blocked.has(pick)) return pick;
+  }
+  return randomBrightHex();
+}
+
+/**
+ * Pick two distinct, high-contrast random hex colors (great for fill + outline/border or gradients).
+ */
+export function pickRandomColorPair(
+  exclude: string[] = [],
+): { primary: string; secondary: string } {
+  const primary = pickRandomHex(exclude);
+  const pLum = hexRelativeLuminance(primary);
+  const blocked = new Set([
+    ...exclude.map((c) => normalizeToHex6(c)).filter((c): c is string => Boolean(c)),
+    primary,
+  ]);
+  const highContrast = WACKY_COLOR_POOL.filter((c) => {
+    const norm = c.toUpperCase();
+    if (blocked.has(norm)) return false;
+    return Math.abs(hexRelativeLuminance(norm) - pLum) >= 0.28;
+  });
+  const secondary =
+    highContrast.length > 0
+      ? highContrast[Math.floor(Math.random() * highContrast.length)].toUpperCase()
+      : pickRandomHex([...exclude, primary]);
+  return { primary, secondary };
+}
+
+/**
+ * Pick a fun random bubble fill, bold contrasting border, and legible text color.
+ */
+export function pickRandomDialogueColors(): {
+  fillColor: string;
+  strokeColor: string;
+  textColor: string;
+} {
+  const { primary: fillColor, secondary: strokeColor } = pickRandomColorPair();
+  const lum = hexRelativeLuminance(fillColor);
+  const textColor = lum > 0.45 ? '#111827' : '#FFFDF8';
+  return { fillColor, strokeColor, textColor };
+}

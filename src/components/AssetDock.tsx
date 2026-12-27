@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Brush,
+  Dices,
   Image as ImageIcon,
   MessageSquare,
   Search,
@@ -38,6 +39,7 @@ import type {
 import { renderShapeSvg } from './PageRenderer';
 import { StickerImage } from './StickerImage';
 import { findFuzzyWordSuggestions } from '../services/storyBlueprintEngine';
+import { pickRandomColorPair, pickRandomHex } from '../services/svgColorUtils';
 
 const PIXEL_QUICK_TAGS = ['knight', 'wizard', 'goblin', 'sword', 'potion', 'car', 'truck', 'demon', 'elf', 'dragon', 'chest', '8-bit'];
 
@@ -698,8 +700,26 @@ export function AssetDock({
                     })}
                   </div>
 
-                  <div className="sticker-section-label" style={{ marginTop: 14 }}>
-                    Solid Color
+                  <div
+                    className="sticker-section-label"
+                    style={{ marginTop: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
+                  >
+                    <span>Solid Color</span>
+                    <button
+                      type="button"
+                      id="dock-randomize-solid-bg"
+                      className="btn btn-sm"
+                      style={{ height: 24, padding: '0 8px', fontSize: 11 }}
+                      onClick={() =>
+                        onSetBackground(
+                          { type: 'solid', color: pickRandomHex() },
+                          comicLayout ? targetPanel : undefined,
+                        )
+                      }
+                    >
+                      <Dices size={12} />
+                      Randomize
+                    </button>
                   </div>
                   <div className="swatch-grid">
                     {COLOR_SWATCHES.map((hex) => (
@@ -746,24 +766,52 @@ export function AssetDock({
                       <option value={90}>Left → Right</option>
                     </select>
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    style={{ width: '100%' }}
-                    onClick={() =>
-                      onSetBackground(
-                        {
-                          type: 'gradient',
-                          gradientFrom: gradFrom,
-                          gradientTo: gradTo,
-                          gradientAngle: gradAngle,
-                        },
-                        comicLayout ? targetPanel : undefined,
-                      )
-                    }
-                  >
-                    Apply Gradient
-                  </button>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ flex: 1 }}
+                      onClick={() =>
+                        onSetBackground(
+                          {
+                            type: 'gradient',
+                            gradientFrom: gradFrom,
+                            gradientTo: gradTo,
+                            gradientAngle: gradAngle,
+                          },
+                          comicLayout ? targetPanel : undefined,
+                        )
+                      }
+                    >
+                      Apply Gradient
+                    </button>
+                    <button
+                      type="button"
+                      id="dock-randomize-gradient-bg"
+                      className="btn btn-sm btn-secondary"
+                      title="Randomize and apply gradient"
+                      onClick={() => {
+                        const pair = pickRandomColorPair();
+                        const angles = [0, 45, 90, 135, 180, 225, 270, 315];
+                        const nextAngle = angles[Math.floor(Math.random() * angles.length)];
+                        setGradFrom(pair.primary);
+                        setGradTo(pair.secondary);
+                        setGradAngle(nextAngle);
+                        onSetBackground(
+                          {
+                            type: 'gradient',
+                            gradientFrom: pair.primary,
+                            gradientTo: pair.secondary,
+                            gradientAngle: nextAngle,
+                          },
+                          comicLayout ? targetPanel : undefined,
+                        );
+                      }}
+                    >
+                      <Dices size={13} />
+                      Random
+                    </button>
+                  </div>
                 </>
               ) : (
                 <>
@@ -879,6 +927,23 @@ export function AssetDock({
                   style={{ width: 46, height: 28, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--surface-elevated)', padding: '0 6px', fontSize: 12 }}
                   title="Border thickness"
                 />
+                <button
+                  type="button"
+                  id="dock-randomize-shape-colors"
+                  className="btn btn-sm btn-icon"
+                  style={{ width: 28, height: 28 }}
+                  title="Randomize shape colors"
+                  aria-label="Randomize shape colors"
+                  onClick={() => {
+                    const pair = pickRandomColorPair([shapeStroke]);
+                    setShapeStroke(pair.secondary);
+                    if (shapeFill !== 'transparent') {
+                      setShapeFill(pair.primary);
+                    }
+                  }}
+                >
+                  <Dices size={13} />
+                </button>
               </div>
 
               {(['basic', 'arrows', 'lines'] as const).map((group) => (
@@ -1089,6 +1154,25 @@ export function AssetDock({
                   }
                   style={{ width: 34, height: 28, border: 'none', padding: 0, background: 'none' }}
                 />
+                <button
+                  type="button"
+                  id="dock-randomize-draw-colors"
+                  className="btn btn-sm btn-secondary"
+                  style={{ marginLeft: 'auto', height: 28 }}
+                  onClick={() => {
+                    const pair = pickRandomColorPair([drawSettings.strokeColor]);
+                    onDrawSettingsChange({
+                      ...drawSettings,
+                      strokeColor: pair.secondary,
+                      ...(drawSettings.fillColor !== 'transparent'
+                        ? { fillColor: pair.primary }
+                        : {}),
+                    });
+                  }}
+                >
+                  <Dices size={13} />
+                  Randomize
+                </button>
               </div>
 
               <div className="sticker-section-label">Brush Size</div>
