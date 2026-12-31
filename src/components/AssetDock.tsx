@@ -23,23 +23,31 @@ import {
   WORDART_PRESETS,
 } from '../data/constants';
 import { getComicLayout } from '../data/bookTypes';
-import type {
-  BookType,
-  BubbleStyle,
-  CustomAsset,
-  DrawSettings,
-  PageBackground,
-  ShapeType,
-  StickerCatalogEntry,
-  StickerCategory,
-  StoryPage,
-  StrokeStyle,
-  WordArtPreset,
+import {
+  MAX_ITEMS_PER_PAGE,
+  type BookType,
+  type BubbleStyle,
+  type CustomAsset,
+  type DrawSettings,
+  type FillPaint,
+  type PageBackground,
+  type ShapeType,
+  type StickerCatalogEntry,
+  type StickerCategory,
+  type StoryPage,
+  type StrokeStyle,
+  type WordArtPreset,
 } from '../types/storybook';
 import { renderShapeSvg } from './PageRenderer';
 import { StickerImage } from './StickerImage';
+import { FillPaintPicker } from './FillPaintPicker';
 import { findFuzzyWordSuggestions } from '../services/storyBlueprintEngine';
-import { pickRandomColorPair, pickRandomHex } from '../services/svgColorUtils';
+import {
+  getOverrideFallbackHex,
+  pickRandomColorPair,
+  pickRandomFillPaint,
+  pickRandomHex,
+} from '../services/svgColorUtils';
 
 const PIXEL_QUICK_TAGS = ['knight', 'wizard', 'goblin', 'sword', 'potion', 'car', 'truck', 'demon', 'elf', 'dragon', 'chest', '8-bit'];
 
@@ -69,6 +77,7 @@ interface AssetDockProps {
   onAddShape: (opts: {
     shapeType: ShapeType;
     fillColor: string;
+    fillPaint?: FillPaint;
     strokeColor: string;
     strokeWidth: number;
     strokeStyle: StrokeStyle;
@@ -141,6 +150,7 @@ export function AssetDock({
 
   // Shape defaults state
   const [shapeFill, setShapeFill] = useState('#FACC15');
+  const [shapeFillPaint, setShapeFillPaint] = useState<FillPaint>({ kind: 'solid', color: '#FACC15' });
   const [shapeStroke, setShapeStroke] = useState('#231F20');
   const [shapeStrokeWidth, setShapeStrokeWidth] = useState(3);
   const [shapeStrokeStyle, setShapeStrokeStyle] = useState<StrokeStyle>('solid');
@@ -447,7 +457,7 @@ export function AssetDock({
                     marginBottom: 10,
                   }}
                 >
-                  Page full (20 / 20 items). Remove an item to add more.
+                  Page full ({MAX_ITEMS_PER_PAGE} / {MAX_ITEMS_PER_PAGE} items). Remove an item to add more.
                 </div>
               )}
 
@@ -880,23 +890,20 @@ export function AssetDock({
               </div>
             </div>
             <div className="dock-scroll">
-              <div className="sticker-section-label">Default Fill Color</div>
-              <div className="swatch-grid" style={{ marginBottom: 8 }}>
-                <button
-                  type="button"
-                  className={`swatch swatch-transparent ${shapeFill === 'transparent' ? 'active' : ''}`}
-                  title="Transparent (No Fill)"
-                  onClick={() => setShapeFill('transparent')}
+              <div className="sticker-section-label">Default Fill</div>
+              <div style={{ marginBottom: 10 }}>
+                <FillPaintPicker
+                  idPrefix="dock-shape-fill"
+                  compact
+                  allowTransparent
+                  isTransparent={shapeFill === 'transparent'}
+                  value={shapeFillPaint}
+                  onSetTransparent={() => setShapeFill('transparent')}
+                  onChange={(next) => {
+                    setShapeFillPaint(next);
+                    setShapeFill(getOverrideFallbackHex(next, '#FACC15'));
+                  }}
                 />
-                {COLOR_SWATCHES.slice(0, 15).map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    className={`swatch ${shapeFill === hex ? 'active' : ''}`}
-                    style={{ background: hex }}
-                    onClick={() => setShapeFill(hex)}
-                  />
-                ))}
               </div>
 
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 }}>
@@ -938,7 +945,14 @@ export function AssetDock({
                     const pair = pickRandomColorPair([shapeStroke]);
                     setShapeStroke(pair.secondary);
                     if (shapeFill !== 'transparent') {
-                      setShapeFill(pair.primary);
+                      if (shapeFillPaint.kind === 'solid') {
+                        setShapeFill(pair.primary);
+                        setShapeFillPaint({ kind: 'solid', color: pair.primary });
+                      } else {
+                        const nextPaint = pickRandomFillPaint(shapeFillPaint.kind);
+                        setShapeFillPaint(nextPaint);
+                        setShapeFill(getOverrideFallbackHex(nextPaint, pair.primary));
+                      }
                     }
                   }}
                 >
@@ -952,7 +966,10 @@ export function AssetDock({
                     {group === 'basic' ? 'Basic Shapes' : group === 'arrows' ? 'Arrows' : 'Lines'}
                   </div>
                   <div className="shape-grid">
-                    {SHAPE_CATALOG.filter((s) => s.group === group).map((shape) => (
+                    {SHAPE_CATALOG.filter((s) => s.group === group).map((shape) => {
+                      const noFill = group === 'lines' || shape.id === 'arrow-curved' || shapeFill === 'transparent';
+                      const effectivePaint = noFill ? undefined : shapeFillPaint;
+                      return (
                       <button
                         key={shape.id}
                         type="button"
@@ -962,7 +979,8 @@ export function AssetDock({
                         onClick={() =>
                           onAddShape({
                             shapeType: shape.id,
-                            fillColor: group === 'lines' || shape.id === 'arrow-curved' ? 'transparent' : shapeFill,
+                            fillColor: noFill ? 'transparent' : shapeFill,
+                            fillPaint: effectivePaint,
                             strokeColor: shapeStroke,
                             strokeWidth: shapeStrokeWidth,
                             strokeStyle: shapeStrokeStyle,
@@ -986,7 +1004,8 @@ export function AssetDock({
                               layerBand: 'mid',
                               zIndex: 0,
                               animations: [],
-                              fillColor: group === 'lines' || shape.id === 'arrow-curved' ? 'transparent' : shapeFill,
+                              fillColor: noFill ? 'transparent' : shapeFill,
+                              fillPaint: effectivePaint,
                               strokeColor: shapeStroke,
                               strokeWidth: 2.5,
                               strokeStyle: shapeStrokeStyle,
@@ -996,7 +1015,8 @@ export function AssetDock({
                         </div>
                         <span>{shape.label}</span>
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               ))}
@@ -1130,53 +1150,24 @@ export function AssetDock({
                 ))}
               </div>
 
-              <div className="sticker-section-label">Line (Stroke) Color</div>
-              <div className="swatch-grid" style={{ marginBottom: 8 }}>
-                {COLOR_SWATCHES.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    className={`swatch ${drawSettings.strokeColor === hex ? 'active' : ''}`}
-                    style={{ background: hex }}
-                    onClick={() =>
-                      onDrawSettingsChange({ ...drawSettings, strokeColor: hex })
-                    }
-                  />
-                ))}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>Custom</span>
-                <input
-                  type="color"
-                  value={drawSettings.strokeColor}
-                  onChange={(e) =>
-                    onDrawSettingsChange({ ...drawSettings, strokeColor: e.target.value })
-                  }
-                  style={{ width: 34, height: 28, border: 'none', padding: 0, background: 'none' }}
-                />
-                <button
-                  type="button"
-                  id="dock-randomize-draw-colors"
-                  className="btn btn-sm btn-secondary"
-                  style={{ marginLeft: 'auto', height: 28 }}
-                  onClick={() => {
-                    const pair = pickRandomColorPair([drawSettings.strokeColor]);
+              <div className="sticker-section-label">Line (Stroke) Paint</div>
+              <div style={{ marginBottom: 10 }}>
+                <FillPaintPicker
+                  idPrefix="dock-draw-stroke"
+                  compact
+                  value={drawSettings.strokePaint ?? { kind: 'solid', color: drawSettings.strokeColor }}
+                  onChange={(next) =>
                     onDrawSettingsChange({
                       ...drawSettings,
-                      strokeColor: pair.secondary,
-                      ...(drawSettings.fillColor !== 'transparent'
-                        ? { fillColor: pair.primary }
-                        : {}),
-                    });
-                  }}
-                >
-                  <Dices size={13} />
-                  Randomize
-                </button>
+                      strokePaint: next,
+                      strokeColor: getOverrideFallbackHex(next, drawSettings.strokeColor),
+                    })
+                  }
+                />
               </div>
 
               <div className="sticker-section-label">Brush Size</div>
-              <div className="slider-row" style={{ marginBottom: 14 }}>
+              <div className="slider-row" style={{ marginBottom: 12 }}>
                 <input
                   type="range"
                   min={2}
@@ -1192,32 +1183,70 @@ export function AssetDock({
                 <span className="slider-val">{drawSettings.strokeWidth}px</span>
               </div>
 
-              <div className="sticker-section-label">Fill Color (Inside Drawn Shape)</div>
-              <div className="swatch-grid" style={{ marginBottom: 8 }}>
-                <button
-                  type="button"
-                  className={`swatch swatch-transparent ${drawSettings.fillColor === 'transparent' ? 'active' : ''}`}
-                  title="No Fill (Stroke only)"
-                  onClick={() =>
-                    onDrawSettingsChange({ ...drawSettings, fillColor: 'transparent' })
+              <div className="sticker-section-label">Fill (Inside Drawn Shape)</div>
+              <div style={{ marginBottom: 8 }}>
+                <FillPaintPicker
+                  idPrefix="dock-draw-fill"
+                  compact
+                  allowTransparent
+                  isTransparent={drawSettings.fillColor === 'transparent'}
+                  value={
+                    drawSettings.fillPaint ?? {
+                      kind: 'solid',
+                      color:
+                        drawSettings.fillColor === 'transparent'
+                          ? '#FACC15'
+                          : drawSettings.fillColor,
+                    }
+                  }
+                  onSetTransparent={() =>
+                    onDrawSettingsChange({
+                      ...drawSettings,
+                      fillColor: 'transparent',
+                      fillPaint: undefined,
+                    })
+                  }
+                  onChange={(next) =>
+                    onDrawSettingsChange({
+                      ...drawSettings,
+                      fillPaint: next,
+                      fillColor: getOverrideFallbackHex(next, '#FACC15'),
+                      autoClose: true,
+                    })
                   }
                 />
-                {COLOR_SWATCHES.slice(0, 15).map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    className={`swatch ${drawSettings.fillColor === hex ? 'active' : ''}`}
-                    style={{ background: hex }}
-                    onClick={() =>
-                      onDrawSettingsChange({
-                        ...drawSettings,
-                        fillColor: hex,
-                        autoClose: true,
-                      })
-                    }
-                  />
-                ))}
               </div>
+
+              <button
+                type="button"
+                id="dock-randomize-draw-colors"
+                className="btn btn-sm btn-secondary"
+                style={{ width: '100%', marginTop: 6 }}
+                onClick={() => {
+                  const strokePaint = pickRandomFillPaint(
+                    drawSettings.strokePaint?.kind ?? 'solid',
+                  );
+                  const fillPaint =
+                    drawSettings.fillColor !== 'transparent'
+                      ? pickRandomFillPaint(drawSettings.fillPaint?.kind ?? 'pattern')
+                      : undefined;
+                  onDrawSettingsChange({
+                    ...drawSettings,
+                    strokePaint,
+                    strokeColor: getOverrideFallbackHex(strokePaint, '#231F20'),
+                    ...(fillPaint
+                      ? {
+                          fillPaint,
+                          fillColor: getOverrideFallbackHex(fillPaint, '#FACC15'),
+                          autoClose: true,
+                        }
+                      : {}),
+                  });
+                }}
+              >
+                <Dices size={13} />
+                Randomize Brush &amp; Fill
+              </button>
 
               <label
                 style={{

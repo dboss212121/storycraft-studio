@@ -2,26 +2,29 @@ import {
   applyColorOverridesToSvgMarkup,
   extractColorsFromSvgMarkup,
   hasActiveColorOverrides,
+  serializeColorOverrides,
 } from './svgColorUtils';
+import type { ColorOverrideValue } from '../types/storybook';
 
 /**
- * Single-request SVG bundle loader & cache for both OpenMoji vector stickers
- * (`/stickers/openmoji-bundle.json`) and Pixel Art sprites (`/stickers/pixel-bundle.json`).
+ * Single-request SVG bundle loader & cache for OpenMoji vector stickers,
+ * Pixel Art sprites, and the dedicated Vector + Pixel Clothes pack.
  * Resolves any sticker path to an instant data URL, optionally applying isolated
- * per-sticker SVG color overrides.
+ * per-sticker SVG solid, gradient, or pattern overrides.
  */
 
 type BundleMap = Record<string, string>;
 
 let openmojiBundle: BundleMap | null = null;
 let pixelBundle: BundleMap | null = null;
+let clothesBundle: BundleMap | null = null;
 const dataUrlCache = new Map<string, string>();
 const paletteCache = new Map<string, string[]>();
 let loadPromise: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
 export function ensureStickerBundleLoaded(): Promise<void> {
-  if (openmojiBundle && pixelBundle) return Promise.resolve();
+  if (openmojiBundle && pixelBundle && clothesBundle) return Promise.resolve();
   if (!loadPromise) {
     const base = import.meta.env.BASE_URL;
     const fetchJson = (path: string): Promise<BundleMap> =>
@@ -35,9 +38,11 @@ export function ensureStickerBundleLoaded(): Promise<void> {
     loadPromise = Promise.all([
       fetchJson('stickers/openmoji-bundle.json'),
       fetchJson('stickers/pixel-bundle.json'),
-    ]).then(([om, px]) => {
+      fetchJson('stickers/clothes-bundle.json'),
+    ]).then(([om, px, cl]) => {
       openmojiBundle = om;
       pixelBundle = px;
+      clothesBundle = cl;
       listeners.forEach((cb) => cb());
     });
   }
@@ -52,13 +57,18 @@ export function subscribeStickerBundle(cb: () => void): () => void {
 }
 
 export function isStickerBundleReady(): boolean {
-  return openmojiBundle !== null && pixelBundle !== null;
+  return openmojiBundle !== null && pixelBundle !== null && clothesBundle !== null;
 }
 
 const OPENMOJI_PATH_RE = /\/stickers\/openmoji\/([^/?#]+)\.svg/i;
 const PIXEL_PATH_RE = /\/stickers\/pixel\/([^/?#]+)\.svg/i;
+const CLOTHES_PATH_RE = /\/stickers\/clothes\/([^/?#]+)\.svg/i;
 
-function parseStickerRef(src: string): { kind: 'openmoji' | 'pixel'; key: string } | null {
+function parseStickerRef(
+  src: string,
+): { kind: 'openmoji' | 'pixel' | 'clothes'; key: string } | null {
+  const cl = src.match(CLOTHES_PATH_RE);
+  if (cl) return { kind: 'clothes', key: cl[1] };
   const px = src.match(PIXEL_PATH_RE);
   if (px) return { kind: 'pixel', key: px[1] };
   const om = src.match(OPENMOJI_PATH_RE);
@@ -66,7 +76,11 @@ function parseStickerRef(src: string): { kind: 'openmoji' | 'pixel'; key: string
   return null;
 }
 
-function getRawMarkup(ref: { kind: 'openmoji' | 'pixel'; key: string }): string | null {
+function getRawMarkup(ref: { kind: 'openmoji' | 'pixel' | 'clothes'; key: string }): string | null {
+  if (ref.kind === 'clothes') {
+    if (!clothesBundle) return null;
+    return clothesBundle[ref.key] ?? clothesBundle[ref.key.toLowerCase()] ?? null;
+  }
   if (ref.kind === 'pixel') {
     if (!pixelBundle) return null;
     return pixelBundle[ref.key] ?? pixelBundle[ref.key.toLowerCase()] ?? null;
@@ -76,7 +90,7 @@ function getRawMarkup(ref: { kind: 'openmoji' | 'pixel'; key: string }): string 
 }
 
 /**
- * Extract unique editable colors from any built-in OpenMoji or Pixel sticker SVG.
+ * Extract unique editable colors from any built-in OpenMoji, Pixel, or Clothes sticker SVG.
  */
 export function getStickerColors(src: string): string[] {
   const ref = parseStickerRef(src);
@@ -92,12 +106,12 @@ export function getStickerColors(src: string): string[] {
 }
 
 export function isPixelStickerSrc(src: string): boolean {
-  return PIXEL_PATH_RE.test(src);
+  return PIXEL_PATH_RE.test(src) || /\/stickers\/clothes\/clo-px-/i.test(src);
 }
 
 export function resolveStickerSrc(
   src: string,
-  colorOverrides?: Record<string, string>,
+  colorOverrides?: Record<string, ColorOverrideValue>,
 ): string | null {
   if (!src) return null;
   if (src.startsWith('data:')) return src;
@@ -105,16 +119,14 @@ export function resolveStickerSrc(
   const ref = parseStickerRef(src);
   if (!ref) return src;
 
+  if (ref.kind === 'clothes' && !clothesBundle) return null;
   if (ref.kind === 'pixel' && !pixelBundle) return null;
   if (ref.kind === 'openmoji' && !openmojiBundle) return null;
 
   const hasOverrides = hasActiveColorOverrides(colorOverrides);
   const baseKey = `${ref.kind}:${ref.key}`;
   const cacheKey = hasOverrides
-    ? `${baseKey}::${Object.keys(colorOverrides!)
-        .sort()
-        .map((k) => `${k}=${colorOverrides![k]}`)
-        .join('|')}`
+    ? `${baseKey}::${serializeColorOverrides(colorOverrides)}`
     : baseKey;
 
   const cached = dataUrlCache.get(cacheKey);
@@ -130,7 +142,6 @@ export function resolveStickerSrc(
     : svgMarkup;
 
   const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(finalMarkup)}`;
-  // Keep cache bounded when user drags color pickers or hits Randomize repeatedly
   if (dataUrlCache.size > 2400) {
     dataUrlCache.clear();
   }

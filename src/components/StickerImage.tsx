@@ -6,11 +6,12 @@ import {
   resolveStickerSrc,
   subscribeStickerBundle,
 } from '../services/stickerCache';
+import type { ColorOverrideValue } from '../types/storybook';
 
 interface StickerImageProps {
   src: string;
   alt: string;
-  colorOverrides?: Record<string, string>;
+  colorOverrides?: Record<string, ColorOverrideValue>;
   className?: string;
   style?: CSSProperties;
   draggable?: boolean;

@@ -1,16 +1,25 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowDownToLine,
+  ArrowLeft,
   ArrowUp,
   ArrowUpToLine,
+  CheckSquare,
   Copy,
   Dices,
   FlipHorizontal2,
   FlipVertical2,
+  Group,
   Image as ImageIcon,
+  Layers,
+  MoveRight,
   RotateCcw,
+  Sparkles,
+  Square,
   Trash2,
+  Ungroup,
+  X,
 } from 'lucide-react';
 import {
   BUBBLE_STYLES,
@@ -27,10 +36,14 @@ import {
   type BookType,
   type BubbleStyle,
   type CanvasItem,
+  type ChoiceButtonTheme,
+  type ColorOverrideValue,
   type ComicPanelLayout,
+  type FillPaint,
   type LayerBand,
   type PageBackground,
   type ShapeType,
+  type StoryBook,
   type StoryPage,
   type StrokeStyle,
   type TailDirection,
@@ -43,31 +56,46 @@ import {
 } from '../services/stickerCache';
 import {
   generateRandomColorOverrides,
+  generateRandomPatternOverrides,
+  getOverrideFallbackHex,
+  getPaintCssPreview,
   getSceneColors,
   hasActiveColorOverrides,
+  isFillPaintObject,
   normalizeToHex6,
   pickRandomColorPair,
   pickRandomDialogueColors,
+  pickRandomFillPaint,
   pickRandomHex,
 } from '../services/svgColorUtils';
-import { getItemDisplayName, sortCanvasItems } from './PageRenderer';
+import { getItemDisplayName, getPageDisplayLabel, sortCanvasItems } from './PageRenderer';
 import { StickerImage } from './StickerImage';
+import { FillPaintPicker } from './FillPaintPicker';
 import { PageLogicPanel } from './PageLogicPanel';
 import { analyzeCyoaGraph } from '../services/cyoaGraph';
-import type { ChoiceButtonTheme, StoryBook } from '../types/storybook';
 
 interface InspectorPanelProps {
   book?: StoryBook;
   page: StoryPage;
   bookType: BookType;
   selectedItem: CanvasItem | null;
+  selectedItems?: CanvasItem[];
+  multiSelectMode?: boolean;
+  onToggleMultiSelectMode?: () => void;
+  onGroupSelected?: (customName?: string) => void;
+  onUngroupSelected?: (groupId?: string) => void;
+  onRenameGroup?: (groupId: string, name: string, commitHistory?: boolean) => void;
+  onUpdateItemsBatch?: (updates: Record<string, Partial<CanvasItem>>, commitHistory?: boolean) => void;
+  onDuplicateSelected?: (ids?: string[]) => void;
+  onDeleteSelected?: (ids?: string[]) => void;
+  onTransferItemsToPages?: (itemIds: string[], targetPageIds: string[], mode: 'copy' | 'move') => void;
   backgroundSelected?: boolean;
   bgEditPulse?: number;
   activeComicPanel?: number;
   onActiveComicPanelChange?: (panelIndex: number) => void;
   onOpenScenesTab?: () => void;
   onCommitHistory?: () => void;
-  onSelectItem: (id: string | null) => void;
+  onSelectItem: (id: string | null, opts?: { shiftKey?: boolean; drillIntoMember?: boolean }) => void;
   onUpdateItem: (id: string, patch: Partial<CanvasItem>, commitHistory?: boolean) => void;
   onReorderItem: (id: string, action: 'back' | 'backward' | 'forward' | 'front') => void;
   onDuplicateItem: (id: string) => void;
@@ -89,14 +117,17 @@ interface InspectorPanelProps {
 
 interface ColorRemapGridProps {
   colors: string[];
-  overrides?: Record<string, string>;
-  onChangeColor: (originalHex: string, newHex: string) => void;
+  overrides?: Record<string, ColorOverrideValue>;
+  onChangeColor: (originalHex: string, nextValue: ColorOverrideValue, commitHistory?: boolean) => void;
   onResetColor: (originalHex: string) => void;
   onResetAll: () => void;
   onRandomize?: () => void;
   randomizeBtnId?: string;
+  onRandomizePatterns?: () => void;
+  randomizePatternsBtnId?: string;
   onCommitHistory?: () => void;
   idPrefix: string;
+  resetKey?: string;
 }
 
 function ColorRemapGrid({
@@ -107,41 +138,52 @@ function ColorRemapGrid({
   onResetAll,
   onRandomize,
   randomizeBtnId,
+  onRandomizePatterns,
+  randomizePatternsBtnId,
   onCommitHistory,
   idPrefix,
+  resetKey,
 }: ColorRemapGridProps) {
+  const [activeSlotHex, setActiveSlotHex] = useState<string | null>(null);
   const hasAny = hasActiveColorOverrides(overrides);
+
+  useEffect(() => {
+    setActiveSlotHex(null);
+  }, [resetKey]);
+
+  const activeOverride = activeSlotHex ? overrides?.[activeSlotHex] : undefined;
+  const activePaint: FillPaint = activeSlotHex
+    ? isFillPaintObject(activeOverride)
+      ? activeOverride
+      : { kind: 'solid', color: normalizeToHex6(activeOverride) ?? activeSlotHex }
+    : { kind: 'solid', color: '#EF4444' };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div className="color-remap-grid">
         {colors.map((origHex, idx) => {
           const overrideVal = overrides?.[origHex];
-          const currentHex = normalizeToHex6(overrideVal) ?? origHex;
-          const isChanged = currentHex !== origHex;
+          const isChanged = Boolean(overrideVal) && (
+            isFillPaintObject(overrideVal)
+              ? overrideVal.kind !== 'solid' || normalizeToHex6(overrideVal.color) !== origHex
+              : normalizeToHex6(overrideVal) !== origHex
+          );
+          const isActive = activeSlotHex === origHex;
+          const previewBg = getPaintCssPreview(overrideVal, origHex);
           return (
             <div
               key={origHex}
-              className={`color-remap-chip ${isChanged ? 'changed' : ''}`}
-              title={
-                isChanged
-                  ? `${origHex} → ${currentHex} (click swatch to change)`
-                  : `Color ${origHex} (click to edit)`
-              }
+              className={`color-remap-chip ${isChanged ? 'changed' : ''} ${isActive ? 'active-slot' : ''}`}
+              title={`Layer ${origHex} — click to edit solid, gradient, or pattern`}
             >
-              <label
+              <button
+                type="button"
+                id={`${idPrefix}-${idx}`}
                 className="color-remap-swatch"
-                style={{ backgroundColor: currentHex }}
-                htmlFor={`${idPrefix}-${idx}`}
-              >
-                <input
-                  id={`${idPrefix}-${idx}`}
-                  type="color"
-                  value={currentHex}
-                  onChange={(e) => onChangeColor(origHex, e.target.value.toUpperCase())}
-                  onBlur={() => onCommitHistory?.()}
-                />
-              </label>
+                style={{ background: previewBg }}
+                aria-label={`Edit color slot ${origHex}`}
+                onClick={() => setActiveSlotHex((curr) => (curr === origHex ? null : origHex))}
+              />
               {isChanged && (
                 <button
                   type="button"
@@ -157,14 +199,39 @@ function ColorRemapGrid({
           );
         })}
       </div>
-      {(onRandomize || hasAny) && (
+
+      {activeSlotHex && (
+        <div className="color-remap-slot-editor" id={`${idPrefix}-slot-editor`}>
+          <div className="color-remap-slot-head">
+            <span>Layer {activeSlotHex}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              style={{ height: 22, padding: '0 6px', fontSize: 11 }}
+              onClick={() => setActiveSlotHex(null)}
+            >
+              <X size={11} />
+              Close
+            </button>
+          </div>
+          <FillPaintPicker
+            idPrefix={`${idPrefix}-slot`}
+            compact
+            value={activePaint}
+            onChange={(next, commit) => onChangeColor(activeSlotHex, next, commit)}
+            onCommitHistory={onCommitHistory}
+          />
+        </div>
+      )}
+
+      {(onRandomize || onRandomizePatterns || hasAny) && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {onRandomize && (
             <button
               type="button"
               id={randomizeBtnId}
               className="btn btn-sm btn-secondary"
-              style={{ flex: 1 }}
+              style={{ flex: 1, minWidth: 90 }}
               onClick={onRandomize}
               title="Randomize all colors for fun wacky combos!"
             >
@@ -172,11 +239,23 @@ function ColorRemapGrid({
               Randomize
             </button>
           )}
+          {onRandomizePatterns && (
+            <button
+              type="button"
+              id={randomizePatternsBtnId}
+              className="btn btn-sm"
+              style={{ flex: 1, minWidth: 0, padding: '0 8px', fontSize: 11.5, whiteSpace: 'nowrap' }}
+              onClick={onRandomizePatterns}
+              title="Fill layers with fun random patterns & gradients!"
+            >
+              <Sparkles size={12} />
+              Patterns
+            </button>
+          )}
           {hasAny && (
             <button
               type="button"
               className="btn btn-sm"
-              style={{ flex: onRandomize ? 1 : undefined }}
               onClick={onResetAll}
             >
               <RotateCcw size={12} />
@@ -189,11 +268,195 @@ function ColorRemapGrid({
   );
 }
 
+interface TransferToPageSectionProps {
+  book: StoryBook;
+  currentPageId: string;
+  itemIds: string[];
+  label: string;
+  onTransfer: (itemIds: string[], targetPageIds: string[], mode: 'copy' | 'move') => void;
+}
+
+function TransferToPageSection({
+  book,
+  currentPageId,
+  itemIds,
+  label,
+  onTransfer,
+}: TransferToPageSectionProps) {
+  const otherPages = useMemo(
+    () =>
+      book.pages
+        .map((p, idx) => ({ page: p, idx, display: getPageDisplayLabel(book.pages, idx) }))
+        .filter((entry) => entry.page.id !== currentPageId),
+    [book.pages, currentPageId],
+  );
+  const [targetId, setTargetId] = useState<string>(otherPages[0]?.page.id ?? '');
+  const [multiOpen, setMultiOpen] = useState(false);
+  const [multiIds, setMultiIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!otherPages.some((p) => p.page.id === targetId)) {
+      setTargetId(otherPages[0]?.page.id ?? '');
+    }
+  }, [otherPages, targetId]);
+
+  if (otherPages.length === 0 || itemIds.length === 0) return null;
+
+  const selectedCount = multiIds.length;
+
+  return (
+    <div className="inspector-section transfer-page-card" id="inspector-transfer-section">
+      <div className="inspector-section-title">
+        Copy / Move {label} to Page
+      </div>
+
+      <div className="field">
+        <select
+          id="select-transfer-target-page"
+          value={targetId}
+          onChange={(e) => setTargetId(e.target.value)}
+        >
+          {otherPages.map(({ page: p, display }) => {
+            const willOverflow = p.items.length + itemIds.length > MAX_ITEMS_PER_PAGE;
+            return (
+              <option key={p.id} value={p.id}>
+                {display}
+                {p.pageTitle ? ` — ${p.pageTitle}` : ''} ({p.items.length}/{MAX_ITEMS_PER_PAGE}
+                {willOverflow ? ' full' : ''})
+              </option>
+            );
+          })}
+        </select>
+      </div>
+
+      <div style={{ display: 'flex', gap: 6 }}>
+        <button
+          type="button"
+          id="btn-copy-to-page"
+          className="btn btn-sm btn-secondary"
+          style={{ flex: 1 }}
+          disabled={!targetId}
+          onClick={() => onTransfer(itemIds, [targetId], 'copy')}
+        >
+          <Copy size={13} />
+          Copy
+        </button>
+        <button
+          type="button"
+          id="btn-move-to-page"
+          className="btn btn-sm"
+          style={{ flex: 1 }}
+          disabled={!targetId}
+          onClick={() => onTransfer(itemIds, [targetId], 'move')}
+        >
+          <MoveRight size={13} />
+          Move
+        </button>
+      </div>
+
+      <button
+        type="button"
+        id="btn-toggle-multi-page-copy"
+        className="btn btn-sm btn-ghost"
+        style={{ width: '100%', justifyContent: 'center', fontSize: 11.5 }}
+        onClick={() => setMultiOpen((o) => !o)}
+      >
+        <Layers size={12} />
+        {multiOpen ? 'Hide Multi-Page Copy' : 'Copy to Multiple Pages'}
+      </button>
+
+      {multiOpen && (
+        <div className="multi-page-checklist">
+          <div style={{ display: 'flex', gap: 6, marginBottom: 4 }}>
+            <button
+              type="button"
+              id="btn-select-all-story-pages"
+              className="btn btn-sm"
+              style={{ flex: 1, fontSize: 11, height: 24 }}
+              onClick={() => {
+                const storyIds = otherPages
+                  .filter((p) => p.page.role === 'story')
+                  .map((p) => p.page.id);
+                setMultiIds(storyIds);
+              }}
+            >
+              All Story Pages
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              style={{ fontSize: 11, height: 24 }}
+              onClick={() => setMultiIds([])}
+            >
+              Clear
+            </button>
+          </div>
+          <div className="multi-page-scroll">
+            {otherPages.map(({ page: p, display }) => {
+              const checked = multiIds.includes(p.id);
+              const willOverflow = p.items.length + itemIds.length > MAX_ITEMS_PER_PAGE;
+              return (
+                <label
+                  key={p.id}
+                  className={`multi-page-row ${willOverflow ? 'is-full' : ''}`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) => {
+                      setMultiIds((prev) =>
+                        e.target.checked
+                          ? [...prev, p.id]
+                          : prev.filter((id) => id !== p.id),
+                      );
+                    }}
+                  />
+                  <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {display}
+                    {p.pageTitle ? ` · ${p.pageTitle}` : ''}
+                  </span>
+                  <span style={{ fontSize: 10.5, color: willOverflow ? 'var(--danger)' : 'var(--text-faint)' }}>
+                    {p.items.length}/{MAX_ITEMS_PER_PAGE}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            id="btn-confirm-multi-page-copy"
+            className="btn btn-sm btn-primary"
+            style={{ width: '100%', marginTop: 6 }}
+            disabled={selectedCount === 0}
+            onClick={() => {
+              onTransfer(itemIds, multiIds, 'copy');
+              setMultiIds([]);
+              setMultiOpen(false);
+            }}
+          >
+            Copy to {selectedCount} Page{selectedCount === 1 ? '' : 's'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function InspectorPanel({
   book,
   page,
   bookType,
   selectedItem,
+  selectedItems = [],
+  multiSelectMode = false,
+  onToggleMultiSelectMode,
+  onGroupSelected,
+  onUngroupSelected,
+  onRenameGroup,
+  onUpdateItemsBatch,
+  onDuplicateSelected,
+  onDeleteSelected,
+  onTransferItemsToPages,
   backgroundSelected = false,
   bgEditPulse = 0,
   activeComicPanel,
@@ -232,12 +495,30 @@ export function InspectorPanel({
   const bgSectionRef = useRef<HTMLDivElement>(null);
   const [bgHighlight, setBgHighlight] = useState(false);
 
+  const effectiveSelectedItems =
+    selectedItems.length > 0 ? selectedItems : selectedItem ? [selectedItem] : [];
+  const selectedIdSet = useMemo(
+    () => new Set(effectiveSelectedItems.map((i) => i.id)),
+    [effectiveSelectedItems],
+  );
+  const isMultiOrGroup = effectiveSelectedItems.length > 1;
+  const sharedGroupId = useMemo(() => {
+    if (effectiveSelectedItems.length < 2) return null;
+    const gid = effectiveSelectedItems[0]?.groupId;
+    if (!gid) return null;
+    return effectiveSelectedItems.every((i) => i.groupId === gid) ? gid : null;
+  }, [effectiveSelectedItems]);
+  const drilledGroupMembers = useMemo(() => {
+    if (!selectedItem?.groupId) return [];
+    return page.items.filter((i) => i.groupId === selectedItem.groupId);
+  }, [page.items, selectedItem]);
+
   // Switch back to Design automatically when a user clicks an item or background on canvas
   useEffect(() => {
-    if (selectedItem || backgroundSelected) {
+    if (effectiveSelectedItems.length > 0 || backgroundSelected) {
       setInspectorTab('design');
     }
-  }, [selectedItem, backgroundSelected]);
+  }, [effectiveSelectedItems.length, backgroundSelected]);
 
   useEffect(() => {
     if (isStickerBundleReady()) return;
@@ -245,7 +526,7 @@ export function InspectorPanel({
   }, []);
 
   useEffect(() => {
-    if (bgEditPulse > 0 && !selectedItem) {
+    if (bgEditPulse > 0 && effectiveSelectedItems.length === 0) {
       setBgHighlight(true);
       const tScroll = window.setTimeout(() => {
         bgSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -256,7 +537,7 @@ export function InspectorPanel({
         window.clearTimeout(tClear);
       };
     }
-  }, [bgEditPulse, selectedItem]);
+  }, [bgEditPulse, effectiveSelectedItems.length]);
 
   const isPageFull = page.items.length >= MAX_ITEMS_PER_PAGE;
   const sortedItems = sortCanvasItems(page.items).reverse();
@@ -292,16 +573,30 @@ export function InspectorPanel({
       ? getSceneColors(activeBg.sceneId)
       : [];
 
-  const updateStickerColor = (origHex: string, nextHex: string) => {
+  const updateStickerColor = (
+    origHex: string,
+    nextValue: ColorOverrideValue,
+    commitHistory = false,
+  ) => {
     if (!selectedItem || selectedItem.kind !== 'sticker') return;
     const prev = selectedItem.colorOverrides ?? {};
     const next = { ...prev };
-    if (normalizeToHex6(nextHex) === origHex) {
+    const isUnchangedSolid =
+      (typeof nextValue === 'string' && normalizeToHex6(nextValue) === origHex) ||
+      (isFillPaintObject(nextValue) &&
+        nextValue.kind === 'solid' &&
+        normalizeToHex6(nextValue.color) === origHex);
+    if (isUnchangedSolid) {
       delete next[origHex];
     } else {
-      next[origHex] = nextHex.toUpperCase();
+      next[origHex] =
+        typeof nextValue === 'string'
+          ? nextValue.toUpperCase()
+          : nextValue.kind === 'solid'
+            ? nextValue.color.toUpperCase()
+            : nextValue;
     }
-    onUpdateItem(selectedItem.id, { colorOverrides: next }, false);
+    onUpdateItem(selectedItem.id, { colorOverrides: next }, commitHistory);
   };
 
   const resetStickerColor = (origHex: string) => {
@@ -311,13 +606,23 @@ export function InspectorPanel({
     onUpdateItem(selectedItem.id, { colorOverrides: next }, true);
   };
 
-  const updateSceneColor = (origHex: string, nextHex: string) => {
+  const updateSceneColor = (origHex: string, nextValue: ColorOverrideValue) => {
     const prev = activeBg.colorOverrides ?? {};
     const next = { ...prev };
-    if (normalizeToHex6(nextHex) === origHex) {
+    const isUnchangedSolid =
+      (typeof nextValue === 'string' && normalizeToHex6(nextValue) === origHex) ||
+      (isFillPaintObject(nextValue) &&
+        nextValue.kind === 'solid' &&
+        normalizeToHex6(nextValue.color) === origHex);
+    if (isUnchangedSolid) {
       delete next[origHex];
     } else {
-      next[origHex] = nextHex.toUpperCase();
+      next[origHex] =
+        typeof nextValue === 'string'
+          ? nextValue.toUpperCase()
+          : nextValue.kind === 'solid'
+            ? nextValue.color.toUpperCase()
+            : nextValue;
     }
     onUpdateBackground(
       { ...activeBg, colorOverrides: next },
@@ -332,6 +637,21 @@ export function InspectorPanel({
       { ...activeBg, colorOverrides: next },
       comicLayout ? effectivePanelIdx : undefined,
     );
+  };
+
+  const handleFlipGroupH = () => {
+    if (!onUpdateItemsBatch || effectiveSelectedItems.length < 2) return;
+    const xs = effectiveSelectedItems.map((i) => i.x);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const updates: Record<string, Partial<CanvasItem>> = {};
+    for (const it of effectiveSelectedItems) {
+      updates[it.id] = {
+        x: Math.max(2, Math.min(98, cx + (cx - it.x))),
+        flipX: !it.flipX,
+        rotation: -it.rotation,
+      };
+    }
+    onUpdateItemsBatch(updates, true);
   };
 
   return (
@@ -391,17 +711,26 @@ export function InspectorPanel({
             minWidth: 0,
           }}
         >
-          {selectedItem
-            ? getItemDisplayName(selectedItem)
-            : backgroundSelected
-              ? 'Background Inspector'
-              : 'Page Inspector'}
+          {multiSelectMode
+            ? `Multi-Select (${effectiveSelectedItems.length})`
+            : isMultiOrGroup
+              ? sharedGroupId
+                ? effectiveSelectedItems[0]?.groupName || `Group (${effectiveSelectedItems.length})`
+                : `${effectiveSelectedItems.length} Selected`
+              : selectedItem
+                ? getItemDisplayName(selectedItem)
+                : backgroundSelected
+                  ? 'Background Inspector'
+                  : 'Page Inspector'}
         </h2>
-        {selectedItem && (
+        {(effectiveSelectedItems.length > 0 || multiSelectMode) && (
           <button
             type="button"
             className="btn btn-sm btn-ghost"
-            onClick={() => onSelectItem(null)}
+            onClick={() => {
+              if (multiSelectMode) onToggleMultiSelectMode?.();
+              onSelectItem(null);
+            }}
           >
             Done
           </button>
@@ -409,9 +738,277 @@ export function InspectorPanel({
       </div>
 
       <div className="inspector-scroll">
-        {/* ================= SELECTED ITEM CONTROLS ================= */}
-        {selectedItem ? (
+        {/* ================= MULTI-SELECT LAYERS CHECKLIST ================= */}
+        {multiSelectMode ? (
           <>
+            <div className="inspector-section">
+              <div className="inspector-section-title">
+                Select Items to Group ({effectiveSelectedItems.length})
+              </div>
+              <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                Check 2 or more items below (or Shift+Click on canvas), then tap Group!
+              </p>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  id="btn-inspector-group-selected"
+                  className="btn btn-sm btn-primary"
+                  style={{ flex: 1 }}
+                  disabled={effectiveSelectedItems.length < 2}
+                  onClick={() => onGroupSelected?.()}
+                >
+                  <Group size={13} />
+                  Group Selected ({effectiveSelectedItems.length})
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => onToggleMultiSelectMode?.()}
+                >
+                  Done
+                </button>
+              </div>
+              {effectiveSelectedItems.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  style={{ width: '100%' }}
+                  onClick={() => onDeleteSelected?.()}
+                >
+                  <Trash2 size={13} />
+                  Delete Selected ({effectiveSelectedItems.length})
+                </button>
+              )}
+            </div>
+
+            <div className="inspector-section">
+              <div className="inspector-section-title">
+                Page Items ({page.items.length} / {MAX_ITEMS_PER_PAGE})
+              </div>
+              <div className="layer-list">
+                {sortedItems.map((item) => {
+                  const checked = selectedIdSet.has(item.id);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      id={`multiselect-row-${item.id}`}
+                      className={`layer-row ${checked ? 'is-checked' : ''}`}
+                      onClick={() => onSelectItem(item.id, { shiftKey: true })}
+                    >
+                      {checked ? (
+                        <CheckSquare size={15} style={{ color: 'var(--primary)', flexShrink: 0 }} />
+                      ) : (
+                        <Square size={15} style={{ color: 'var(--text-faint)', flexShrink: 0 }} />
+                      )}
+                      {item.kind === 'sticker' && (
+                        <StickerImage
+                          src={item.src}
+                          alt=""
+                          colorOverrides={item.colorOverrides}
+                          className="layer-row-thumb"
+                        />
+                      )}
+                      <span
+                        style={{
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          minWidth: 0,
+                          flex: 1,
+                        }}
+                      >
+                        {getItemDisplayName(item)}
+                      </span>
+                      {item.groupId && (
+                        <span className="layer-group-badge" title={item.groupName || 'Grouped'}>
+                          Grp
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {book && book.pages.length > 1 && onTransferItemsToPages && effectiveSelectedItems.length > 0 && (
+              <TransferToPageSection
+                book={book}
+                currentPageId={page.id}
+                itemIds={effectiveSelectedItems.map((i) => i.id)}
+                label={`${effectiveSelectedItems.length} Items`}
+                onTransfer={onTransferItemsToPages}
+              />
+            )}
+          </>
+        ) : isMultiOrGroup ? (
+          /* ================= GROUP / MULTI-SELECTION INSPECTOR ================= */
+          <>
+            {sharedGroupId ? (
+              <div className="inspector-section">
+                <div className="inspector-section-title">Group Settings</div>
+                <div className="field">
+                  <label htmlFor="inspector-group-name">Group Name</label>
+                  <input
+                    id="inspector-group-name"
+                    type="text"
+                    value={effectiveSelectedItems[0]?.groupName ?? ''}
+                    placeholder="e.g. Firefighter Bear"
+                    onChange={(e) => onRenameGroup?.(sharedGroupId, e.target.value, false)}
+                    onBlur={() => onCommitHistory?.()}
+                  />
+                </div>
+                <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                  Tap any piece below (or double-click it on canvas) to edit its color or pattern without ungrouping.
+                </p>
+                <div className="layer-list">
+                  {effectiveSelectedItems.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className="layer-row"
+                      onClick={() => onSelectItem(m.id, { drillIntoMember: true })}
+                    >
+                      {m.kind === 'sticker' && (
+                        <StickerImage
+                          src={m.src}
+                          alt=""
+                          colorOverrides={m.colorOverrides}
+                          className="layer-row-thumb"
+                        />
+                      )}
+                      <span
+                        style={{
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          minWidth: 0,
+                          flex: 1,
+                        }}
+                      >
+                        {getItemDisplayName(m)}
+                      </span>
+                      <span className="layer-row-badge">Edit</span>
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    id="btn-inspector-ungroup"
+                    className="btn btn-sm"
+                    style={{ flex: 1 }}
+                    onClick={() => onUngroupSelected?.(sharedGroupId)}
+                  >
+                    <Ungroup size={13} />
+                    Ungroup
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ flex: 1 }}
+                    onClick={handleFlipGroupH}
+                  >
+                    <FlipHorizontal2 size={13} />
+                    Flip H
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="inspector-section">
+                <div className="inspector-section-title">
+                  {effectiveSelectedItems.length} Items Selected
+                </div>
+                <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                  Group these pieces so they always move, scale, rotate, and copy together!
+                </p>
+                <button
+                  type="button"
+                  id="btn-inspector-group-selected"
+                  className="btn btn-sm btn-primary"
+                  style={{ width: '100%' }}
+                  onClick={() => onGroupSelected?.()}
+                >
+                  <Group size={14} />
+                  Group Selected ({effectiveSelectedItems.length})
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ width: '100%' }}
+                  onClick={handleFlipGroupH}
+                >
+                  <FlipHorizontal2 size={13} />
+                  Flip Selection H
+                </button>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ flex: 1 }}
+                disabled={page.items.length + effectiveSelectedItems.length > MAX_ITEMS_PER_PAGE}
+                onClick={() => onDuplicateSelected?.()}
+              >
+                <Copy size={13} />
+                Duplicate
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                style={{ flex: 1 }}
+                onClick={() => onDeleteSelected?.()}
+              >
+                <Trash2 size={13} />
+                Delete
+              </button>
+            </div>
+
+            {book && book.pages.length > 1 && onTransferItemsToPages && (
+              <TransferToPageSection
+                book={book}
+                currentPageId={page.id}
+                itemIds={effectiveSelectedItems.map((i) => i.id)}
+                label={sharedGroupId ? 'Group' : 'Selection'}
+                onTransfer={onTransferItemsToPages}
+              />
+            )}
+          </>
+        ) : selectedItem ? (
+          <>
+            {/* Drilled-In Group Member Banner */}
+            {selectedItem.groupId && drilledGroupMembers.length > 1 && (
+              <div className="group-banner" id="drilled-group-banner">
+                <div style={{ fontSize: 11.5, fontWeight: 700, marginBottom: 6 }}>
+                  Editing inside &ldquo;{selectedItem.groupName || 'Group'}&rdquo;
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    id="btn-select-whole-group"
+                    className="btn btn-sm btn-secondary"
+                    style={{ flex: 1, fontSize: 11 }}
+                    onClick={() => onSelectItem(selectedItem.id)}
+                  >
+                    <ArrowLeft size={12} />
+                    Select Whole Group ({drilledGroupMembers.length})
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-drilled-ungroup"
+                    className="btn btn-sm"
+                    style={{ fontSize: 11 }}
+                    onClick={() => onUngroupSelected?.(selectedItem.groupId)}
+                  >
+                    <Ungroup size={12} />
+                    Ungroup
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Rename Item (makes distinguishing duplicates in right pane easy) */}
             <div className="inspector-section">
               <div className="inspector-section-title">Name / Label</div>
@@ -441,15 +1038,15 @@ export function InspectorPanel({
               </div>
             </div>
 
-            {/* Sticker Isolated Color Editor */}
+            {/* Sticker Isolated Color / Gradient / Pattern Editor */}
             {selectedItem.kind === 'sticker' && (
               <div className="inspector-section">
                 <div className="inspector-section-title">
-                  Sticker Colors ({stickerColors.length})
+                  Sticker Colors &amp; Patterns ({stickerColors.length})
                 </div>
                 {selectedItem.isCustomUpload ? (
                   <p style={{ margin: 0, fontSize: 12, color: 'var(--text-faint)', lineHeight: 1.4 }}>
-                    Color editing is available for built-in vector stickers.
+                    Color editing is available for built-in vector and pixel stickers.
                   </p>
                 ) : stickerColors.length === 0 ? (
                   <p style={{ margin: 0, fontSize: 12, color: 'var(--text-faint)' }}>
@@ -458,7 +1055,7 @@ export function InspectorPanel({
                 ) : (
                   <>
                     <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.35 }}>
-                      Click any swatch to recolor that layer while staying cleanly inside the lines.
+                      Click any swatch to pick a <strong>solid color, gradient, or pattern</strong> inside the lines.
                     </p>
                     <ColorRemapGrid
                       colors={stickerColors}
@@ -476,8 +1073,17 @@ export function InspectorPanel({
                         )
                       }
                       randomizeBtnId="btn-randomize-sticker-colors"
+                      onRandomizePatterns={() =>
+                        onUpdateItem(
+                          selectedItem.id,
+                          { colorOverrides: generateRandomPatternOverrides(stickerColors) },
+                          true,
+                        )
+                      }
+                      randomizePatternsBtnId="btn-randomize-sticker-patterns"
                       onCommitHistory={onCommitHistory}
                       idPrefix="stk-clr"
+                      resetKey={selectedItem.id}
                     />
                   </>
                 )}
@@ -691,26 +1297,40 @@ export function InspectorPanel({
                 </div>
 
                 <div className="field">
-                  <label>Fill Color</label>
-                  <div className="swatch-grid">
-                    <button
-                      type="button"
-                      className={`swatch swatch-transparent ${selectedItem.fillColor === 'transparent' ? 'active' : ''}`}
-                      onClick={() =>
-                        onUpdateItem(selectedItem.id, { fillColor: 'transparent' }, true)
+                  <label>Fill (Solid, Gradient, or Pattern)</label>
+                  <FillPaintPicker
+                    idPrefix="insp-shape-fill"
+                    compact
+                    allowTransparent
+                    isTransparent={selectedItem.fillColor === 'transparent'}
+                    value={
+                      selectedItem.fillPaint ?? {
+                        kind: 'solid',
+                        color:
+                          selectedItem.fillColor === 'transparent'
+                            ? '#FACC15'
+                            : selectedItem.fillColor,
                       }
-                      title="No fill"
-                    />
-                    {COLOR_SWATCHES.slice(0, 15).map((hex) => (
-                      <button
-                        key={hex}
-                        type="button"
-                        className={`swatch ${selectedItem.fillColor === hex ? 'active' : ''}`}
-                        style={{ background: hex }}
-                        onClick={() => onUpdateItem(selectedItem.id, { fillColor: hex }, true)}
-                      />
-                    ))}
-                  </div>
+                    }
+                    onSetTransparent={() =>
+                      onUpdateItem(
+                        selectedItem.id,
+                        { fillColor: 'transparent', fillPaint: undefined },
+                        true,
+                      )
+                    }
+                    onChange={(next, commit) =>
+                      onUpdateItem(
+                        selectedItem.id,
+                        {
+                          fillPaint: next,
+                          fillColor: getOverrideFallbackHex(next, '#FACC15'),
+                        },
+                        commit,
+                      )
+                    }
+                    onCommitHistory={onCommitHistory}
+                  />
                 </div>
 
                 <div className="field">
@@ -781,11 +1401,19 @@ export function InspectorPanel({
                   style={{ width: '100%' }}
                   onClick={() => {
                     const pair = pickRandomColorPair([selectedItem.strokeColor]);
+                    const nextPaint =
+                      selectedItem.fillColor === 'transparent'
+                        ? undefined
+                        : pickRandomFillPaint(selectedItem.fillPaint?.kind ?? 'solid');
                     onUpdateItem(
                       selectedItem.id,
-                      selectedItem.fillColor === 'transparent'
-                        ? { strokeColor: pair.secondary }
-                        : { fillColor: pair.primary, strokeColor: pair.secondary },
+                      nextPaint
+                        ? {
+                            fillPaint: nextPaint,
+                            fillColor: getOverrideFallbackHex(nextPaint, pair.primary),
+                            strokeColor: pair.secondary,
+                          }
+                        : { strokeColor: pair.secondary },
                       true,
                     );
                   }}
@@ -801,32 +1429,41 @@ export function InspectorPanel({
               <div className="inspector-section">
                 <div className="inspector-section-title">Drawing &amp; Fill</div>
                 <div className="field">
-                  <label>Fill Color</label>
-                  <div className="swatch-grid">
-                    <button
-                      type="button"
-                      className={`swatch swatch-transparent ${selectedItem.fillColor === 'transparent' ? 'active' : ''}`}
-                      title="No fill"
-                      onClick={() =>
-                        onUpdateItem(selectedItem.id, { fillColor: 'transparent' }, true)
+                  <label>Fill (Solid, Gradient, or Pattern)</label>
+                  <FillPaintPicker
+                    idPrefix="insp-draw-fill"
+                    compact
+                    allowTransparent
+                    isTransparent={selectedItem.fillColor === 'transparent'}
+                    value={
+                      selectedItem.fillPaint ?? {
+                        kind: 'solid',
+                        color:
+                          selectedItem.fillColor === 'transparent'
+                            ? '#FACC15'
+                            : selectedItem.fillColor,
                       }
-                    />
-                    {COLOR_SWATCHES.slice(0, 15).map((hex) => (
-                      <button
-                        key={hex}
-                        type="button"
-                        className={`swatch ${selectedItem.fillColor === hex ? 'active' : ''}`}
-                        style={{ background: hex }}
-                        onClick={() =>
-                          onUpdateItem(
-                            selectedItem.id,
-                            { fillColor: hex, closed: true },
-                            true,
-                          )
-                        }
-                      />
-                    ))}
-                  </div>
+                    }
+                    onSetTransparent={() =>
+                      onUpdateItem(
+                        selectedItem.id,
+                        { fillColor: 'transparent', fillPaint: undefined },
+                        true,
+                      )
+                    }
+                    onChange={(next, commit) =>
+                      onUpdateItem(
+                        selectedItem.id,
+                        {
+                          fillPaint: next,
+                          fillColor: getOverrideFallbackHex(next, '#FACC15'),
+                          closed: true,
+                        },
+                        commit,
+                      )
+                    }
+                    onCommitHistory={onCommitHistory}
+                  />
                   <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, cursor: 'pointer' }}>
                     <input
                       type="checkbox"
@@ -840,20 +1477,28 @@ export function InspectorPanel({
                 </div>
 
                 <div className="field">
-                  <label>Stroke Color</label>
-                  <div className="swatch-grid">
-                    {COLOR_SWATCHES.map((hex) => (
-                      <button
-                        key={hex}
-                        type="button"
-                        className={`swatch ${selectedItem.strokeColor === hex ? 'active' : ''}`}
-                        style={{ background: hex }}
-                        onClick={() =>
-                          onUpdateItem(selectedItem.id, { strokeColor: hex }, true)
-                        }
-                      />
-                    ))}
-                  </div>
+                  <label>Stroke Paint</label>
+                  <FillPaintPicker
+                    idPrefix="insp-draw-stroke"
+                    compact
+                    value={
+                      selectedItem.strokePaint ?? {
+                        kind: 'solid',
+                        color: selectedItem.strokeColor,
+                      }
+                    }
+                    onChange={(next, commit) =>
+                      onUpdateItem(
+                        selectedItem.id,
+                        {
+                          strokePaint: next,
+                          strokeColor: getOverrideFallbackHex(next, selectedItem.strokeColor),
+                        },
+                        commit,
+                      )
+                    }
+                    onCommitHistory={onCommitHistory}
+                  />
                 </div>
 
                 <div className="field">
@@ -895,12 +1540,26 @@ export function InspectorPanel({
                   className="btn btn-sm btn-secondary"
                   style={{ width: '100%' }}
                   onClick={() => {
-                    const pair = pickRandomColorPair([selectedItem.strokeColor]);
+                    const nextStroke = pickRandomFillPaint(
+                      selectedItem.strokePaint?.kind ?? 'solid',
+                    );
+                    const nextFill =
+                      selectedItem.fillColor === 'transparent'
+                        ? undefined
+                        : pickRandomFillPaint(selectedItem.fillPaint?.kind ?? 'pattern');
                     onUpdateItem(
                       selectedItem.id,
-                      selectedItem.fillColor === 'transparent'
-                        ? { strokeColor: pair.secondary }
-                        : { fillColor: pair.primary, strokeColor: pair.secondary },
+                      {
+                        strokePaint: nextStroke,
+                        strokeColor: getOverrideFallbackHex(nextStroke, '#231F20'),
+                        ...(nextFill
+                          ? {
+                              fillPaint: nextFill,
+                              fillColor: getOverrideFallbackHex(nextFill, '#FACC15'),
+                              closed: true,
+                            }
+                          : {}),
+                      },
                       true,
                     );
                   }}
@@ -1174,6 +1833,16 @@ export function InspectorPanel({
                 Delete
               </button>
             </div>
+
+            {book && book.pages.length > 1 && onTransferItemsToPages && (
+              <TransferToPageSection
+                book={book}
+                currentPageId={page.id}
+                itemIds={[selectedItem.id]}
+                label="Item"
+                onTransfer={onTransferItemsToPages}
+              />
+            )}
           </>
         ) : (
           /* ================= PAGE OVERVIEW (NOTHING SELECTED) ================= */
@@ -1251,6 +1920,7 @@ export function InspectorPanel({
                       randomizeBtnId="btn-randomize-bg-colors"
                       onCommitHistory={onCommitHistory}
                       idPrefix="bg-clr"
+                      resetKey={`${page.id}-${effectivePanelIdx}-${activeBg.sceneId ?? ''}`}
                     />
                   </>
                 )}
@@ -1452,8 +2122,25 @@ export function InspectorPanel({
                 )}
 
                 <div className="inspector-section">
-                  <div className="inspector-section-title">
-                    Page Items ({page.items.length} / {MAX_ITEMS_PER_PAGE})
+                  <div
+                    className="inspector-section-title"
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}
+                  >
+                    <span>
+                      Page Items ({page.items.length} / {MAX_ITEMS_PER_PAGE})
+                    </span>
+                    {onToggleMultiSelectMode && sortedItems.length >= 2 && (
+                      <button
+                        type="button"
+                        id="btn-toggle-multiselect"
+                        className="btn btn-sm"
+                        style={{ height: 22, padding: '0 7px', fontSize: 10.5, textTransform: 'none' }}
+                        onClick={onToggleMultiSelectMode}
+                      >
+                        <CheckSquare size={11} />
+                        Multi-Select
+                      </button>
+                    )}
                   </div>
                   {sortedItems.length === 0 ? (
                     <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-faint)', lineHeight: 1.45 }}>
@@ -1487,6 +2174,11 @@ export function InspectorPanel({
                           >
                             {getItemDisplayName(item)}
                           </span>
+                          {item.groupId && (
+                            <span className="layer-group-badge" title={item.groupName || 'Grouped'}>
+                              Grp
+                            </span>
+                          )}
                           <span className="layer-row-badge">{item.layerBand}</span>
                         </button>
                       ))}

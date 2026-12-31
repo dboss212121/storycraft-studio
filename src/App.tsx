@@ -9,6 +9,7 @@ import {
   type ComicPanelLayout,
   type CustomAsset,
   type DrawSettings,
+  type FillPaint,
   type PageBackground,
   type ShapeType,
   type StoryBook,
@@ -194,7 +195,8 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
   const [activePageId, setActivePageId] = useState<string | null>(null);
-  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [backgroundSelected, setBackgroundSelected] = useState(false);
   const [bgEditPulse, setBgEditPulse] = useState(0);
   const [sceneFocusTick, setSceneFocusTick] = useState(0);
@@ -207,7 +209,12 @@ export default function App() {
   const [recentStickerIds, setRecentStickerIds] = useState<string[]>(() =>
     getRecentStickerIds(),
   );
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    actionLabel?: string;
+    onAction?: () => void;
+  } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const [drawSettings, setDrawSettings] = useState<DrawSettings>({
     active: false,
     brushStyle: 'marker',
@@ -224,12 +231,27 @@ export default function App() {
   const importInputRef = useRef<HTMLInputElement>(null);
   const saveTimerRef = useRef<number | null>(null);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => {
-      setToast((curr) => (curr === msg ? null : curr));
-    }, 2400);
+  const setSelectedItemId = useCallback((id: string | null) => {
+    setSelectedItemIds(id ? [id] : []);
   }, []);
+
+  const showToast = useCallback(
+    (msg: string, action?: { label: string; onAction: () => void }) => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      setToast({
+        message: msg,
+        actionLabel: action?.label,
+        onAction: action?.onAction,
+      });
+      toastTimerRef.current = window.setTimeout(
+        () => {
+          setToast((curr) => (curr?.message === msg ? null : curr));
+        },
+        action ? 5200 : 2800,
+      );
+    },
+    [],
+  );
 
   useEffect(() => {
     void ensureStickerBundleLoaded();
@@ -252,10 +274,13 @@ export default function App() {
     ? Math.max(0, activeBook.pages.findIndex((p) => p.id === activePageId))
     : 0;
   const activePage = activeBook ? activeBook.pages[activePageIndex] : null;
-  const selectedItem =
-    activePage && selectedItemId
-      ? activePage.items.find((i) => i.id === selectedItemId) ?? null
-      : null;
+  const selectedItems = useMemo(() => {
+    if (!activePage || selectedItemIds.length === 0) return [];
+    const idSet = new Set(selectedItemIds);
+    return activePage.items.filter((i) => idSet.has(i.id));
+  }, [activePage, selectedItemIds]);
+  const selectedItemId = selectedItemIds.length === 1 ? selectedItemIds[0] : null;
+  const selectedItem = selectedItems.length === 1 ? selectedItems[0] : null;
   const cyoaAnalysis = useMemo(
     () => (activeBook?.isCyoa ? analyzeCyoaGraph(activeBook.pages) : null),
     [activeBook],
@@ -303,10 +328,49 @@ export default function App() {
     }
   }, []);
 
-  const handleSelectItem = useCallback((id: string | null) => {
-    setSelectedItemId(id);
-    setBackgroundSelected(false);
-  }, []);
+  const handleSelectItem = useCallback(
+    (
+      id: string | null,
+      opts?: { shiftKey?: boolean; drillIntoMember?: boolean },
+    ) => {
+      setBackgroundSelected(false);
+      if (!id) {
+        setSelectedItemIds([]);
+        return;
+      }
+      const items = activePage?.items ?? [];
+      const clicked = items.find((i) => i.id === id);
+      if (!clicked) return;
+
+      const expandIds = (item: CanvasItem): string[] => {
+        if (!opts?.drillIntoMember && item.groupId) {
+          const members = items.filter((m) => m.groupId === item.groupId).map((m) => m.id);
+          return members.length > 0 ? members : [item.id];
+        }
+        return [item.id];
+      };
+
+      if (opts?.shiftKey || (multiSelectMode && !opts?.drillIntoMember)) {
+        const groupIds = expandIds(clicked);
+        setSelectedItemIds((prev) => {
+          const prevSet = new Set(prev);
+          const allSelected = groupIds.every((gid) => prevSet.has(gid));
+          if (allSelected) {
+            return prev.filter((pid) => !groupIds.includes(pid));
+          }
+          const next = [...prev];
+          for (const gid of groupIds) {
+            if (!prevSet.has(gid)) next.push(gid);
+          }
+          return next;
+        });
+        return;
+      }
+
+      setSelectedItemIds(expandIds(clicked));
+    },
+    [activePage, multiSelectMode],
+  );
 
   const handleSelectBackground = useCallback((panelIndex?: number) => {
     setSelectedItemId(null);
@@ -571,6 +635,7 @@ export default function App() {
   const handleAddShape = (opts: {
     shapeType: ShapeType;
     fillColor: string;
+    fillPaint?: FillPaint;
     strokeColor: string;
     strokeWidth: number;
     strokeStyle: StrokeStyle;
@@ -583,6 +648,7 @@ export default function App() {
       kind: 'shape',
       shapeType: opts.shapeType,
       fillColor: opts.fillColor,
+      ...(opts.fillPaint ? { fillPaint: opts.fillPaint } : {}),
       strokeColor: opts.strokeColor,
       strokeWidth: opts.strokeWidth,
       strokeStyle: opts.strokeStyle,
@@ -669,8 +735,12 @@ export default function App() {
       points,
       closed,
       strokeColor: drawSettings.strokeColor,
+      ...(drawSettings.strokePaint ? { strokePaint: drawSettings.strokePaint } : {}),
       strokeWidth: drawSettings.strokeWidth,
       fillColor: closed ? drawSettings.fillColor : 'transparent',
+      ...(closed && drawSettings.fillColor !== 'transparent' && drawSettings.fillPaint
+        ? { fillPaint: drawSettings.fillPaint }
+        : {}),
       brushStyle: drawSettings.brushStyle,
       x: bounds.x,
       y: bounds.y,
@@ -715,6 +785,45 @@ export default function App() {
     [activePage, mutateActiveBook],
   );
 
+  const handleUpdateItemsBatch = useCallback(
+    (updates: Record<string, Partial<CanvasItem>>, commitHistory = false) => {
+      if (!activePage) return;
+      mutateActiveBook(
+        (book) => ({
+          ...book,
+          pages: book.pages.map((p) =>
+            p.id === activePage.id
+              ? {
+                  ...p,
+                  items: p.items.map((item) =>
+                    updates[item.id] ? ({ ...item, ...updates[item.id] } as CanvasItem) : item,
+                  ),
+                }
+              : p,
+          ),
+        }),
+        commitHistory,
+      );
+    },
+    [activePage, mutateActiveBook],
+  );
+
+  const dissolveOrphanGroups = (items: CanvasItem[]): CanvasItem[] => {
+    const counts = new Map<string, number>();
+    for (const it of items) {
+      if (it.groupId) counts.set(it.groupId, (counts.get(it.groupId) ?? 0) + 1);
+    }
+    return items.map((it) => {
+      if (it.groupId && (counts.get(it.groupId) ?? 0) <= 1) {
+        const next = { ...it };
+        delete next.groupId;
+        delete next.groupName;
+        return next as CanvasItem;
+      }
+      return it;
+    });
+  };
+
   const handleDeleteItem = useCallback(
     (id: string) => {
       if (!activePage) return;
@@ -722,13 +831,33 @@ export default function App() {
         ...book,
         pages: book.pages.map((p) =>
           p.id === activePage.id
-            ? { ...p, items: p.items.filter((i) => i.id !== id) }
+            ? { ...p, items: dissolveOrphanGroups(p.items.filter((i) => i.id !== id)) }
             : p,
         ),
       }));
-      if (selectedItemId === id) setSelectedItemId(null);
+      setSelectedItemIds((prev) => prev.filter((x) => x !== id));
     },
-    [activePage, selectedItemId, mutateActiveBook],
+    [activePage, mutateActiveBook],
+  );
+
+  const handleDeleteSelected = useCallback(
+    (idsOverride?: string[]) => {
+      if (!activePage) return;
+      const ids = idsOverride ?? selectedItemIds;
+      if (ids.length === 0) return;
+      const idSet = new Set(ids);
+      mutateActiveBook((book) => ({
+        ...book,
+        pages: book.pages.map((p) =>
+          p.id === activePage.id
+            ? { ...p, items: dissolveOrphanGroups(p.items.filter((i) => !idSet.has(i.id))) }
+            : p,
+        ),
+      }));
+      setSelectedItemIds([]);
+      setMultiSelectMode(false);
+    },
+    [activePage, selectedItemIds, mutateActiveBook],
   );
 
   const handleDuplicateItem = (id: string) => {
@@ -742,8 +871,248 @@ export default function App() {
       y: Math.min(92, target.y + 4),
       zIndex: nextZIndex(activePage),
     };
+    delete copy.groupId;
+    delete copy.groupName;
     addItemToActivePage(copy);
   };
+
+  const handleDuplicateSelected = (idsOverride?: string[]) => {
+    if (!activePage) return;
+    const ids = idsOverride ?? selectedItemIds;
+    if (ids.length === 0) return;
+    if (ids.length === 1) {
+      handleDuplicateItem(ids[0]);
+      return;
+    }
+    const idSet = new Set(ids);
+    const targets = activePage.items.filter((i) => idSet.has(i.id));
+    if (targets.length === 0) return;
+    if (activePage.items.length + targets.length > MAX_ITEMS_PER_PAGE) {
+      showToast(
+        `Need ${targets.length} free slots (${activePage.items.length} / ${MAX_ITEMS_PER_PAGE} used).`,
+      );
+      return;
+    }
+    const baseZ = nextZIndex(activePage);
+    const groupMap = new Map<string, string>();
+    const copies: CanvasItem[] = targets.map((t, idx) => {
+      const cloned: CanvasItem = JSON.parse(JSON.stringify(t));
+      cloned.id = makeId(t.kind.slice(0, 3));
+      cloned.x = Math.min(94, t.x + 4);
+      cloned.y = Math.min(94, t.y + 4);
+      cloned.zIndex = baseZ + idx;
+      if (t.groupId) {
+        if (!groupMap.has(t.groupId)) {
+          groupMap.set(t.groupId, makeId('grp'));
+        }
+        cloned.groupId = groupMap.get(t.groupId);
+      }
+      return cloned;
+    });
+    mutateActiveBook((book) => ({
+      ...book,
+      pages: book.pages.map((p) =>
+        p.id === activePage.id ? { ...p, items: [...p.items, ...copies] } : p,
+      ),
+    }));
+    setSelectedItemIds(copies.map((c) => c.id));
+    showToast(`Duplicated ${copies.length} items`);
+  };
+
+  const handleGroupSelected = useCallback(
+    (customName?: string) => {
+      if (!activePage || selectedItemIds.length < 2) return;
+      const idSet = new Set(selectedItemIds);
+      const targets = activePage.items.filter((i) => idSet.has(i.id));
+      if (targets.length < 2) return;
+      const existingGroupIds = new Set(
+        targets.map((t) => t.groupId).filter((x): x is string => Boolean(x)),
+      );
+      const nextGroupId = makeId('grp');
+      const groupCount =
+        new Set(activePage.items.map((i) => i.groupId).filter(Boolean)).size + 1;
+      const nextGroupName = customName?.trim() || `Group ${groupCount}`;
+      mutateActiveBook((book) => ({
+        ...book,
+        pages: book.pages.map((p) =>
+          p.id === activePage.id
+            ? {
+                ...p,
+                items: p.items.map((item) =>
+                  idSet.has(item.id) || (item.groupId && existingGroupIds.has(item.groupId))
+                    ? { ...item, groupId: nextGroupId, groupName: nextGroupName }
+                    : item,
+                ),
+              }
+            : p,
+        ),
+      }));
+      setMultiSelectMode(false);
+      showToast(`Grouped ${targets.length} items as "${nextGroupName}"`);
+    },
+    [activePage, selectedItemIds, mutateActiveBook, showToast],
+  );
+
+  const handleUngroupSelected = useCallback(
+    (groupIdOverride?: string) => {
+      if (!activePage) return;
+      const idSet = new Set(selectedItemIds);
+      const groupIds = groupIdOverride
+        ? new Set([groupIdOverride])
+        : new Set(
+            activePage.items
+              .filter((i) => idSet.has(i.id) && i.groupId)
+              .map((i) => i.groupId as string),
+          );
+      if (groupIds.size === 0) return;
+      mutateActiveBook((book) => ({
+        ...book,
+        pages: book.pages.map((p) =>
+          p.id === activePage.id
+            ? {
+                ...p,
+                items: p.items.map((item) => {
+                  if (item.groupId && groupIds.has(item.groupId)) {
+                    const next = { ...item };
+                    delete next.groupId;
+                    delete next.groupName;
+                    return next as CanvasItem;
+                  }
+                  return item;
+                }),
+              }
+            : p,
+        ),
+      }));
+      showToast('Ungrouped items');
+    },
+    [activePage, selectedItemIds, mutateActiveBook, showToast],
+  );
+
+  const handleRenameGroup = useCallback(
+    (groupId: string, name: string, commitHistory = false) => {
+      if (!activePage) return;
+      mutateActiveBook(
+        (book) => ({
+          ...book,
+          pages: book.pages.map((p) =>
+            p.id === activePage.id
+              ? {
+                  ...p,
+                  items: p.items.map((item) =>
+                    item.groupId === groupId ? { ...item, groupName: name } : item,
+                  ),
+                }
+              : p,
+          ),
+        }),
+        commitHistory,
+      );
+    },
+    [activePage, mutateActiveBook],
+  );
+
+  const handleTransferItemsToPages = useCallback(
+    (itemIds: string[], targetPageIds: string[], mode: 'copy' | 'move') => {
+      if (!activeBook || !activePage || itemIds.length === 0 || targetPageIds.length === 0) return;
+      const idSet = new Set(itemIds);
+      const sources = activePage.items.filter((i) => idSet.has(i.id));
+      if (sources.length === 0) return;
+
+      const uniqueTargets = Array.from(new Set(targetPageIds)).filter(
+        (pid) => pid !== activePage.id,
+      );
+      if (uniqueTargets.length === 0) {
+        showToast('Pick a different page to copy or move to.');
+        return;
+      }
+
+      const appliedTargets: string[] = [];
+      const skippedNames: string[] = [];
+      for (const tid of uniqueTargets) {
+        const idx = activeBook.pages.findIndex((p) => p.id === tid);
+        if (idx === -1) continue;
+        const pageObj = activeBook.pages[idx];
+        if (pageObj.items.length + sources.length > MAX_ITEMS_PER_PAGE) {
+          skippedNames.push(getPageDisplayLabel(activeBook.pages, idx, { short: true }));
+        } else {
+          appliedTargets.push(tid);
+        }
+      }
+
+      if (appliedTargets.length === 0) {
+        showToast(
+          `Skipped: ${skippedNames.join(', ')} would exceed ${MAX_ITEMS_PER_PAGE} items.`,
+        );
+        return;
+      }
+
+      const appliedSet = new Set(appliedTargets);
+      mutateActiveBook((book) => ({
+        ...book,
+        pages: book.pages.map((p) => {
+          if (mode === 'move' && p.id === activePage.id) {
+            return {
+              ...p,
+              items: dissolveOrphanGroups(p.items.filter((i) => !idSet.has(i.id))),
+            };
+          }
+          if (appliedSet.has(p.id)) {
+            const baseZ = nextZIndex(p);
+            const groupMap = new Map<string, string>();
+            const cloned: CanvasItem[] = sources.map((src, idx) => {
+              const copy: CanvasItem = JSON.parse(JSON.stringify(src));
+              copy.id = makeId(src.kind.slice(0, 3));
+              copy.zIndex = baseZ + idx;
+              if (src.groupId) {
+                if (!groupMap.has(src.groupId)) {
+                  groupMap.set(src.groupId, makeId('grp'));
+                }
+                copy.groupId = groupMap.get(src.groupId);
+              }
+              return copy;
+            });
+            return { ...p, items: [...p.items, ...cloned] };
+          }
+          return p;
+        }),
+      }), true);
+
+      if (mode === 'move') {
+        setSelectedItemIds([]);
+        setMultiSelectMode(false);
+      }
+
+      const firstTargetId = appliedTargets[0];
+      const firstTargetIdx = activeBook.pages.findIndex((p) => p.id === firstTargetId);
+      const firstTargetLabel = getPageDisplayLabel(activeBook.pages, firstTargetIdx, { short: true });
+      const itemLabel =
+        sources.length > 1
+          ? sources.every((s) => s.groupId && s.groupId === sources[0].groupId)
+            ? sources[0].groupName || 'Group'
+            : `${sources.length} items`
+          : 'Item';
+      const skipNote = skippedNames.length > 0 ? ` (skipped full: ${skippedNames.join(', ')})` : '';
+      const destNote =
+        appliedTargets.length === 1
+          ? firstTargetLabel
+          : `${appliedTargets.length} pages`;
+
+      showToast(
+        `${mode === 'move' ? 'Moved' : 'Copied'} ${itemLabel} to ${destNote}${skipNote}`,
+        {
+          label: `Jump → ${firstTargetLabel}`,
+          onAction: () => {
+            setActivePageId(firstTargetId);
+            setSelectedItemIds([]);
+            setBackgroundSelected(false);
+            setActiveComicPanel(0);
+          },
+        },
+      );
+    },
+    [activeBook, activePage, mutateActiveBook, showToast],
+  );
 
   const handleReorderItem = (
     id: string,
@@ -1093,6 +1462,92 @@ export default function App() {
     });
   };
 
+  const handleSwapPages = (pageIdA: string, pageIdB: string) => {
+    if (!activeBook || pageIdA === pageIdB) return;
+    const idxA = activeBook.pages.findIndex((p) => p.id === pageIdA);
+    const idxB = activeBook.pages.findIndex((p) => p.id === pageIdB);
+    if (idxA === -1 || idxB === -1) return;
+    if (activeBook.pages[idxA].role !== 'story' || activeBook.pages[idxB].role !== 'story') return;
+    const labelA = getPageDisplayLabel(activeBook.pages, idxA, { short: true });
+    const labelB = getPageDisplayLabel(activeBook.pages, idxB, { short: true });
+    mutateActiveBook((book) => {
+      const next = [...book.pages];
+      const a = next.findIndex((p) => p.id === pageIdA);
+      const b = next.findIndex((p) => p.id === pageIdB);
+      if (a === -1 || b === -1) return book;
+      [next[a], next[b]] = [next[b], next[a]];
+      return { ...book, pages: next };
+    }, true);
+    showToast(`Swapped ${labelA} ↔ ${labelB}`);
+  };
+
+  const handleMovePageToSlot = (sourcePageId: string, targetPageId: string) => {
+    if (!activeBook || sourcePageId === targetPageId) return;
+    const srcIdx = activeBook.pages.findIndex((p) => p.id === sourcePageId);
+    const tgtIdx = activeBook.pages.findIndex((p) => p.id === targetPageId);
+    if (srcIdx === -1 || tgtIdx === -1) return;
+    if (activeBook.pages[srcIdx].role !== 'story' || activeBook.pages[tgtIdx].role !== 'story') return;
+    const targetLabel = getPageDisplayLabel(activeBook.pages, tgtIdx, { short: true });
+    mutateActiveBook((book) => {
+      const next = [...book.pages];
+      const s = next.findIndex((p) => p.id === sourcePageId);
+      const t = next.findIndex((p) => p.id === targetPageId);
+      if (s === -1 || t === -1) return book;
+      const [moved] = next.splice(s, 1);
+      next.splice(t, 0, moved);
+      return { ...book, pages: next };
+    }, true);
+    showToast(`Moved page to ${targetLabel} & shifted other pages`);
+  };
+
+  const handleInsertBeforeAndBump = (beforePageId?: string) => {
+    if (!activeBook) return;
+    if (activeBook.pages.length >= maxPagesForActiveBook) {
+      showToast(`Maximum ${maxPagesForActiveBook} pages reached`);
+      return;
+    }
+    const cfg = BOOK_TYPES[activeBook.bookType];
+    const hasFrontCover = activeBook.pages[0]?.role === 'front-cover';
+    const targetIdx = beforePageId
+      ? activeBook.pages.findIndex((p) => p.id === beforePageId && p.role === 'story')
+      : -1;
+    const insertAt = targetIdx !== -1 ? targetIdx : hasFrontCover ? 1 : 0;
+
+    const newPage: StoryPage = {
+      id: makeId('page'),
+      role: 'story',
+      ...(activeBook.isCyoa
+        ? {
+            pageTitle: `Scene ${activeBook.pages.filter((p) => p.role === 'story').length + 1}`,
+            flowMode: 'continue' as const,
+          }
+        : {}),
+      background: { type: 'scene', sceneId: cfg.defaultBgId },
+      ...(activeBook.bookType === 'comic-book'
+        ? { panelLayout: 'split-v' as ComicPanelLayout }
+        : {}),
+      foregroundId: activeBook.bookType === 'retro-rpg' ? 'pixel-rpg-frame' : null,
+      foregroundOpacity: 1,
+      items: [],
+      narration: '',
+      speakerName:
+        activeBook.bookType === 'visual-novel' || activeBook.bookType === 'retro-rpg'
+          ? ''
+          : undefined,
+    };
+
+    mutateActiveBook((book) => {
+      const next = [...book.pages];
+      next.splice(Math.max(0, Math.min(next.length, insertAt)), 0, newPage);
+      return { ...book, pages: next };
+    }, true);
+    setActivePageId(newPage.id);
+    setSelectedItemId(null);
+    setBackgroundSelected(false);
+    setActiveComicPanel(0);
+    showToast('Inserted blank page & bumped later pages forward');
+  };
+
   const handleUploadAsset = async (file: File, kind: 'sticker' | 'background') => {
     try {
       const dataUrl = await compressImageFile(file, kind === 'background' ? 1200 : 600);
@@ -1138,26 +1593,48 @@ export default function App() {
           e.preventDefault();
           handleRedo();
         }
+      } else if (
+        mode === 'editor' &&
+        (e.metaKey || e.ctrlKey) &&
+        e.key.toLowerCase() === 'g' &&
+        !isInput
+      ) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleUngroupSelected();
+        } else {
+          handleGroupSelected();
+        }
       } else if (mode === 'editor' && e.key === 'Escape') {
         if (drawSettings.active) {
           setDrawSettings((d) => ({ ...d, active: false }));
         } else {
-          setSelectedItemId(null);
+          setSelectedItemIds([]);
+          setMultiSelectMode(false);
           setBackgroundSelected(false);
         }
       } else if (
         mode === 'editor' &&
         (e.key === 'Delete' || e.key === 'Backspace') &&
-        selectedItemId &&
+        selectedItemIds.length > 0 &&
         !isInput
       ) {
         e.preventDefault();
-        handleDeleteItem(selectedItemId);
+        handleDeleteSelected();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, selectedItemId, drawSettings.active, handleUndo, handleRedo, handleDeleteItem]);
+  }, [
+    mode,
+    selectedItemIds,
+    drawSettings.active,
+    handleUndo,
+    handleRedo,
+    handleDeleteSelected,
+    handleGroupSelected,
+    handleUngroupSelected,
+  ]);
 
   return (
     <>
@@ -1244,6 +1721,8 @@ export default function App() {
                     })}
                     bookType={activeBook.bookType}
                     selectedItemId={selectedItemId}
+                    selectedItemIds={selectedItemIds}
+                    multiSelectMode={multiSelectMode}
                     backgroundSelected={backgroundSelected}
                     drawSettings={drawSettings}
                     isMobile={true}
@@ -1260,9 +1739,14 @@ export default function App() {
                     onEditBackground={handleEditBackground}
                     onEditCoverField={handleEditCoverField}
                     onUpdateItem={handleUpdateItem}
+                    onUpdateItemsBatch={handleUpdateItemsBatch}
                     onCommitHistory={commitPendingHistory}
                     onDeleteItem={handleDeleteItem}
+                    onDeleteSelected={handleDeleteSelected}
                     onDuplicateItem={handleDuplicateItem}
+                    onDuplicateSelected={handleDuplicateSelected}
+                    onGroupSelected={handleGroupSelected}
+                    onUngroupSelected={handleUngroupSelected}
                     onDropSticker={(s, x, y) => handleAddSticker(s, x, y)}
                     onAddDrawing={handleAddDrawing}
                     onStopDrawMode={() => setDrawSettings((d) => ({ ...d, active: false }))}
@@ -1357,9 +1841,20 @@ export default function App() {
                   {mobileTab === 'edit' && (
                     <div className="mobile-inspector-wrap">
                       <InspectorPanel
+                        book={activeBook}
                         page={activePage}
                         bookType={activeBook.bookType}
                         selectedItem={selectedItem}
+                        selectedItems={selectedItems}
+                        multiSelectMode={multiSelectMode}
+                        onToggleMultiSelectMode={() => setMultiSelectMode((m) => !m)}
+                        onGroupSelected={handleGroupSelected}
+                        onUngroupSelected={handleUngroupSelected}
+                        onRenameGroup={handleRenameGroup}
+                        onUpdateItemsBatch={handleUpdateItemsBatch}
+                        onDuplicateSelected={handleDuplicateSelected}
+                        onDeleteSelected={handleDeleteSelected}
+                        onTransferItemsToPages={handleTransferItemsToPages}
                         backgroundSelected={backgroundSelected}
                         bgEditPulse={bgEditPulse}
                         activeComicPanel={activeComicPanel}
@@ -1444,6 +1939,7 @@ export default function App() {
                         activePageId={activePage.id}
                         maxPages={maxPagesForActiveBook}
                         isCyoa={Boolean(activeBook.isCyoa)}
+                        isMobilePanel={true}
                         orphanPageIds={cyoaAnalysis?.orphanPageIds}
                         brokenChoicePageIds={cyoaAnalysis?.brokenChoicePageIds}
                         onSelectPage={(id) => {
@@ -1457,6 +1953,9 @@ export default function App() {
                         onDuplicatePage={handleDuplicatePage}
                         onDeletePage={handleDeletePage}
                         onMovePage={handleMovePage}
+                        onSwapPages={handleSwapPages}
+                        onMovePageToSlot={handleMovePageToSlot}
+                        onInsertBeforeAndBump={handleInsertBeforeAndBump}
                       />
                       <div className="mobile-export-row">
                         <button
@@ -1597,6 +2096,8 @@ export default function App() {
                     })}
                     bookType={activeBook.bookType}
                     selectedItemId={selectedItemId}
+                    selectedItemIds={selectedItemIds}
+                    multiSelectMode={multiSelectMode}
                     backgroundSelected={backgroundSelected}
                     drawSettings={drawSettings}
                     isMobile={false}
@@ -1606,9 +2107,14 @@ export default function App() {
                     onEditBackground={handleEditBackground}
                     onEditCoverField={handleEditCoverField}
                     onUpdateItem={handleUpdateItem}
+                    onUpdateItemsBatch={handleUpdateItemsBatch}
                     onCommitHistory={commitPendingHistory}
                     onDeleteItem={handleDeleteItem}
+                    onDeleteSelected={handleDeleteSelected}
                     onDuplicateItem={handleDuplicateItem}
+                    onDuplicateSelected={handleDuplicateSelected}
+                    onGroupSelected={handleGroupSelected}
+                    onUngroupSelected={handleUngroupSelected}
                     onDropSticker={(s, x, y) => handleAddSticker(s, x, y)}
                     onAddDrawing={handleAddDrawing}
                     onStopDrawMode={() => setDrawSettings((d) => ({ ...d, active: false }))}
@@ -1630,6 +2136,16 @@ export default function App() {
                     page={activePage}
                     bookType={activeBook.bookType}
                     selectedItem={selectedItem}
+                    selectedItems={selectedItems}
+                    multiSelectMode={multiSelectMode}
+                    onToggleMultiSelectMode={() => setMultiSelectMode((m) => !m)}
+                    onGroupSelected={handleGroupSelected}
+                    onUngroupSelected={handleUngroupSelected}
+                    onRenameGroup={handleRenameGroup}
+                    onUpdateItemsBatch={handleUpdateItemsBatch}
+                    onDuplicateSelected={handleDuplicateSelected}
+                    onDeleteSelected={handleDeleteSelected}
+                    onTransferItemsToPages={handleTransferItemsToPages}
                     backgroundSelected={backgroundSelected}
                     bgEditPulse={bgEditPulse}
                     activeComicPanel={activeComicPanel}
@@ -1713,6 +2229,9 @@ export default function App() {
                   onDuplicatePage={handleDuplicatePage}
                   onDeletePage={handleDeletePage}
                   onMovePage={handleMovePage}
+                  onSwapPages={handleSwapPages}
+                  onMovePageToSlot={handleMovePageToSlot}
+                  onInsertBeforeAndBump={handleInsertBeforeAndBump}
                 />
               </>
             )}
@@ -1783,7 +2302,25 @@ export default function App() {
           />
         )}
 
-        {toast && <div className="toast" role="status">{toast}</div>}
+        {toast && (
+          <div className="toast" role="status">
+            <span>{toast.message}</span>
+            {toast.actionLabel && toast.onAction && (
+              <button
+                type="button"
+                id="btn-toast-jump-page"
+                className="toast-action-btn"
+                onClick={() => {
+                  const fn = toast.onAction;
+                  setToast(null);
+                  fn?.();
+                }}
+              >
+                {toast.actionLabel}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Dedicated Print / Save PDF Layout */}

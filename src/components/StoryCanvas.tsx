@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Brush,
   Copy,
   Dices,
   FlipHorizontal2,
+  Group,
   Image as ImageIcon,
   Minus,
   Plus,
   RotateCw,
   SlidersHorizontal,
   Trash2,
+  Ungroup,
 } from 'lucide-react';
 import {
   MAX_ITEMS_PER_PAGE,
@@ -22,6 +24,7 @@ import { BOOK_TYPES, getComicLayout } from '../data/bookTypes';
 import { BACKGROUND_SCENE_MAP } from '../data/backgroundsCatalog';
 import { getStickerColors } from '../services/stickerCache';
 import {
+  buildSvgPaintDefMarkup,
   generateRandomColorOverrides,
   pickRandomColorPair,
   pickRandomDialogueColors,
@@ -39,6 +42,8 @@ interface StoryCanvasProps {
   pageLabel: string;
   bookType: BookType;
   selectedItemId: string | null;
+  selectedItemIds?: string[];
+  multiSelectMode?: boolean;
   backgroundSelected?: boolean;
   drawSettings: DrawSettings;
   isMobile?: boolean;
@@ -46,14 +51,19 @@ interface StoryCanvasProps {
   hideNarration?: boolean;
   onOpenMobileInspector?: () => void;
   onOpenMobileScenes?: () => void;
-  onSelectItem: (id: string | null) => void;
+  onSelectItem: (id: string | null, opts?: { shiftKey?: boolean; drillIntoMember?: boolean }) => void;
   onSelectBackground?: (panelIndex?: number) => void;
   onEditBackground?: (panelIndex?: number) => void;
   onEditCoverField?: (field: CoverEditField) => void;
   onUpdateItem: (id: string, patch: Partial<CanvasItem>, commitHistory?: boolean) => void;
+  onUpdateItemsBatch?: (updates: Record<string, Partial<CanvasItem>>, commitHistory?: boolean) => void;
   onCommitHistory: () => void;
   onDeleteItem: (id: string) => void;
+  onDeleteSelected?: (ids?: string[]) => void;
   onDuplicateItem: (id: string) => void;
+  onDuplicateSelected?: (ids?: string[]) => void;
+  onGroupSelected?: () => void;
+  onUngroupSelected?: (groupId?: string) => void;
   onDropSticker: (sticker: { id: string; name: string; src: string }, x: number, y: number) => void;
   onAddDrawing: (
     points: Array<[number, number]>,
@@ -63,6 +73,15 @@ interface StoryCanvasProps {
   onStopDrawMode: () => void;
   onUpdatePageMeta: (patch: Partial<StoryPage>) => void;
 }
+
+type GroupItemSnapshot = {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+};
 
 type DragState =
   | {
@@ -95,17 +114,89 @@ type DragState =
       centerY: number;
       startAngle: number;
       origRot: number;
+    }
+  | {
+      mode: 'group-move';
+      pointerId: number;
+      startX: number;
+      startY: number;
+      snapshots: GroupItemSnapshot[];
+      rect: DOMRect;
+    }
+  | {
+      mode: 'group-resize';
+      pointerId: number;
+      handle: 'nw' | 'ne' | 'sw' | 'se';
+      startX: number;
+      startY: number;
+      origBoxCx: number;
+      origBoxCy: number;
+      origBoxW: number;
+      origBoxH: number;
+      snapshots: GroupItemSnapshot[];
+      rect: DOMRect;
+    }
+  | {
+      mode: 'group-rotate';
+      pointerId: number;
+      centerX: number;
+      centerY: number;
+      origBoxCx: number;
+      origBoxCy: number;
+      startAngle: number;
+      snapshots: GroupItemSnapshot[];
+      rect: DOMRect;
     };
 
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 2.2;
 const ZOOM_STEP = 0.1;
 
+function computeGroupBounds(items: CanvasItem[]): {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  cx: number;
+  cy: number;
+  width: number;
+  height: number;
+} {
+  let left = 100;
+  let top = 100;
+  let right = 0;
+  let bottom = 0;
+  for (const it of items) {
+    const l = it.x - it.width / 2;
+    const r = it.x + it.width / 2;
+    const t = it.y - it.height / 2;
+    const b = it.y + it.height / 2;
+    if (l < left) left = l;
+    if (r > right) right = r;
+    if (t < top) top = t;
+    if (b > bottom) bottom = b;
+  }
+  const width = Math.max(8, right - left);
+  const height = Math.max(8, bottom - top);
+  return {
+    left,
+    top,
+    right,
+    bottom,
+    cx: (left + right) / 2,
+    cy: (top + bottom) / 2,
+    width,
+    height,
+  };
+}
+
 export function StoryCanvas({
   page,
   pageLabel,
   bookType,
   selectedItemId,
+  selectedItemIds = [],
+  multiSelectMode = false,
   backgroundSelected = false,
   drawSettings,
   isMobile = false,
@@ -118,9 +209,14 @@ export function StoryCanvas({
   onEditBackground,
   onEditCoverField,
   onUpdateItem,
+  onUpdateItemsBatch,
   onCommitHistory,
   onDeleteItem,
+  onDeleteSelected,
   onDuplicateItem,
+  onDuplicateSelected,
+  onGroupSelected,
+  onUngroupSelected,
   onDropSticker,
   onAddDrawing,
   onStopDrawMode,
@@ -147,10 +243,14 @@ export function StoryCanvas({
   // Keep latest callbacks in refs so drag listeners attach once per drag
   // and never tear down/re-attach mid-drag during rapid pointermove frames.
   const updateItemRef = useRef(onUpdateItem);
+  const updateBatchRef = useRef(onUpdateItemsBatch);
   const commitHistoryRef = useRef(onCommitHistory);
   useEffect(() => {
     updateItemRef.current = onUpdateItem;
   }, [onUpdateItem]);
+  useEffect(() => {
+    updateBatchRef.current = onUpdateItemsBatch;
+  }, [onUpdateItemsBatch]);
   useEffect(() => {
     commitHistoryRef.current = onCommitHistory;
   }, [onCommitHistory]);
@@ -164,7 +264,25 @@ export function StoryCanvas({
 
   const config = BOOK_TYPES[bookType];
   const sortedItems = sortCanvasItems(page.items);
-  const selectedItem = page.items.find((i) => i.id === selectedItemId) ?? null;
+  const effectiveSelectedIds =
+    selectedItemIds.length > 0 ? selectedItemIds : selectedItemId ? [selectedItemId] : [];
+  const selectedIdSet = useMemo(() => new Set(effectiveSelectedIds), [effectiveSelectedIds]);
+  const selectedItems = useMemo(
+    () => page.items.filter((i) => selectedIdSet.has(i.id)),
+    [page.items, selectedIdSet],
+  );
+  const selectedItem = selectedItems.length === 1 ? selectedItems[0] : null;
+  const isMultiOrGroupSelected = selectedItems.length > 1;
+  const sharedGroupId = useMemo(() => {
+    if (selectedItems.length < 2) return null;
+    const gid = selectedItems[0]?.groupId;
+    if (!gid) return null;
+    return selectedItems.every((i) => i.groupId === gid) ? gid : null;
+  }, [selectedItems]);
+  const groupBounds = useMemo(
+    () => (isMultiOrGroupSelected ? computeGroupBounds(selectedItems) : null),
+    [isMultiOrGroupSelected, selectedItems],
+  );
   const itemCount = page.items.length;
 
   useEffect(() => {
@@ -214,6 +332,78 @@ export function StoryCanvas({
         );
         const deg = dragState.origRot + ((curAngle - dragState.startAngle) * 180) / Math.PI;
         updateItemRef.current(dragState.itemId, { rotation: Math.round(deg) }, false);
+      } else if (dragState.mode === 'group-move') {
+        const dxPx = e.clientX - dragState.startX;
+        const dyPx = e.clientY - dragState.startY;
+        if (!didMoveRef.current && Math.hypot(dxPx, dyPx) < (isTouch ? 5 : 3)) return;
+        didMoveRef.current = true;
+        let dxPct = (dxPx / dragState.rect.width) * 100;
+        let dyPct = (dyPx / dragState.rect.height) * 100;
+        const minX = Math.min(...dragState.snapshots.map((s) => s.x));
+        const maxX = Math.max(...dragState.snapshots.map((s) => s.x));
+        const minY = Math.min(...dragState.snapshots.map((s) => s.y));
+        const maxY = Math.max(...dragState.snapshots.map((s) => s.y));
+        dxPct = Math.max(2 - minX, Math.min(98 - maxX, dxPct));
+        dyPct = Math.max(2 - minY, Math.min(98 - maxY, dyPct));
+        const updates: Record<string, Partial<CanvasItem>> = {};
+        for (const s of dragState.snapshots) {
+          updates[s.id] = { x: s.x + dxPct, y: s.y + dyPct };
+        }
+        updateBatchRef.current?.(updates, false);
+      } else if (dragState.mode === 'group-resize') {
+        const dxPx = e.clientX - dragState.startX;
+        const dyPx = e.clientY - dragState.startY;
+        if (!didMoveRef.current && Math.hypot(dxPx, dyPx) < 2) return;
+        didMoveRef.current = true;
+        const dxPct = (dxPx / dragState.rect.width) * 100;
+        const dyPct = (dyPx / dragState.rect.height) * 100;
+        const sx = dragState.handle.includes('e') ? 1 : -1;
+        const sy = dragState.handle.includes('s') ? 1 : -1;
+        const delta = dxPct * sx + dyPct * sy;
+        const rawScale = (dragState.origBoxW + delta) / Math.max(4, dragState.origBoxW);
+        const minAllowedW = Math.min(...dragState.snapshots.map((s) => s.width));
+        const maxAllowedW = Math.max(...dragState.snapshots.map((s) => s.width));
+        const maxAllowedH = Math.max(...dragState.snapshots.map((s) => s.height));
+        const scaleMin = Math.max(0.2, 5 / Math.max(1, minAllowedW));
+        const scaleMax = Math.min(4, 96 / Math.max(1, maxAllowedW), 96 / Math.max(1, maxAllowedH));
+        const scale = Math.max(scaleMin, Math.min(scaleMax, rawScale));
+        const updates: Record<string, Partial<CanvasItem>> = {};
+        for (const s of dragState.snapshots) {
+          const nx = dragState.origBoxCx + (s.x - dragState.origBoxCx) * scale;
+          const ny = dragState.origBoxCy + (s.y - dragState.origBoxCy) * scale;
+          updates[s.id] = {
+            x: Math.max(2, Math.min(98, nx)),
+            y: Math.max(2, Math.min(98, ny)),
+            width: Math.max(4, Math.min(96, s.width * scale)),
+            height: Math.max(4, Math.min(96, s.height * scale)),
+          };
+        }
+        updateBatchRef.current?.(updates, false);
+      } else if (dragState.mode === 'group-rotate') {
+        didMoveRef.current = true;
+        const curAngle = Math.atan2(
+          e.clientY - dragState.centerY,
+          e.clientX - dragState.centerX,
+        );
+        const deltaRad = curAngle - dragState.startAngle;
+        const deltaDeg = (deltaRad * 180) / Math.PI;
+        const cos = Math.cos(deltaRad);
+        const sin = Math.sin(deltaRad);
+        const updates: Record<string, Partial<CanvasItem>> = {};
+        for (const s of dragState.snapshots) {
+          const dxPx = ((s.x - dragState.origBoxCx) / 100) * dragState.rect.width;
+          const dyPx = ((s.y - dragState.origBoxCy) / 100) * dragState.rect.height;
+          const rxPx = dxPx * cos - dyPx * sin;
+          const ryPx = dxPx * sin + dyPx * cos;
+          const nx = dragState.origBoxCx + (rxPx / dragState.rect.width) * 100;
+          const ny = dragState.origBoxCy + (ryPx / dragState.rect.height) * 100;
+          updates[s.id] = {
+            x: Math.max(2, Math.min(98, nx)),
+            y: Math.max(2, Math.min(98, ny)),
+            rotation: Math.round(s.rotation + deltaDeg),
+          };
+        }
+        updateBatchRef.current?.(updates, false);
       }
     };
 
@@ -358,14 +548,57 @@ export function StoryCanvas({
     }
   };
 
+  const beginGroupMove = (e: React.PointerEvent, targets: CanvasItem[]) => {
+    const rect = viewportRef.current?.getBoundingClientRect();
+    if (!rect || targets.length < 2) return;
+    setDragState({
+      mode: 'group-move',
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      snapshots: targets.map((t) => ({
+        id: t.id,
+        x: t.x,
+        y: t.y,
+        width: t.width,
+        height: t.height,
+        rotation: t.rotation,
+      })),
+      rect,
+    });
+  };
+
   const beginMoveDrag = (e: React.PointerEvent, item: CanvasItem) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (editingItemId === item.id) return;
     if (activePointersRef.current.size >= 2) return;
     e.preventDefault();
     e.stopPropagation();
+
+    if (e.shiftKey || multiSelectMode) {
+      onSelectItem(item.id, { shiftKey: true });
+      return;
+    }
+
     safeCapture(e.currentTarget as Element, e.pointerId);
     setEditingItemId((curr) => (curr === item.id ? curr : null));
+
+    // If dragging inside an already-selected multi/group selection, move all of them
+    if (selectedIdSet.has(item.id) && selectedItems.length > 1) {
+      beginGroupMove(e, selectedItems);
+      return;
+    }
+
+    // If clicking a grouped piece (not drilled in), select & move the whole group
+    if (item.groupId) {
+      const members = page.items.filter((m) => m.groupId === item.groupId);
+      onSelectItem(item.id);
+      if (members.length > 1) {
+        beginGroupMove(e, members);
+        return;
+      }
+    }
+
     onSelectItem(item.id);
     const rect = viewportRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -381,7 +614,47 @@ export function StoryCanvas({
     });
   };
 
+  const handleFlipGroupH = () => {
+    if (!groupBounds || selectedItems.length < 2 || !onUpdateItemsBatch) return;
+    const updates: Record<string, Partial<CanvasItem>> = {};
+    for (const it of selectedItems) {
+      updates[it.id] = {
+        x: Math.max(2, Math.min(98, groupBounds.cx + (groupBounds.cx - it.x))),
+        flipX: !it.flipX,
+        rotation: -it.rotation,
+      };
+    }
+    onUpdateItemsBatch(updates, true);
+  };
+
+  const scaleGroupToWidth = (nextBoxW: number, commit = false) => {
+    if (!groupBounds || selectedItems.length < 2 || !onUpdateItemsBatch) return;
+    const clampedW = Math.max(10, Math.min(98, nextBoxW));
+    const rawScale = clampedW / Math.max(4, groupBounds.width);
+    const minW = Math.min(...selectedItems.map((i) => i.width));
+    const maxW = Math.max(...selectedItems.map((i) => i.width));
+    const maxH = Math.max(...selectedItems.map((i) => i.height));
+    const scale = Math.max(
+      Math.max(0.2, 5 / Math.max(1, minW)),
+      Math.min(Math.min(4, 96 / Math.max(1, maxW), 96 / Math.max(1, maxH)), rawScale),
+    );
+    const updates: Record<string, Partial<CanvasItem>> = {};
+    for (const it of selectedItems) {
+      updates[it.id] = {
+        x: Math.max(2, Math.min(98, groupBounds.cx + (it.x - groupBounds.cx) * scale)),
+        y: Math.max(2, Math.min(98, groupBounds.cy + (it.y - groupBounds.cy) * scale)),
+        width: Math.max(4, Math.min(96, it.width * scale)),
+        height: Math.max(4, Math.min(96, it.height * scale)),
+      };
+    }
+    onUpdateItemsBatch(updates, commit);
+  };
+
   const scaleSelectedBy = (deltaWidth: number, commit = true) => {
+    if (isMultiOrGroupSelected && groupBounds) {
+      scaleGroupToWidth(groupBounds.width + deltaWidth, commit);
+      return;
+    }
     if (!selectedItem) return;
     const ratio = selectedItem.height / Math.max(1, selectedItem.width);
     const nextW = Math.max(6, Math.min(95, selectedItem.width + deltaWidth));
@@ -393,6 +666,10 @@ export function StoryCanvas({
   };
 
   const setSelectedWidth = (nextW: number, commit = false) => {
+    if (isMultiOrGroupSelected && groupBounds) {
+      scaleGroupToWidth(nextW, commit);
+      return;
+    }
     if (!selectedItem) return;
     const clampedW = Math.max(6, Math.min(95, nextW));
     const ratio = selectedItem.height / Math.max(1, selectedItem.width);
@@ -429,7 +706,11 @@ export function StoryCanvas({
   };
 
   const handleItemDoubleClick = (item: CanvasItem) => {
-    onSelectItem(item.id);
+    if (item.groupId) {
+      onSelectItem(item.id, { drillIntoMember: true });
+    } else {
+      onSelectItem(item.id);
+    }
     if (item.kind === 'dialogue' || item.kind === 'wordart' || item.kind === 'shape') {
       setEditingItemId(item.id);
       return;
@@ -620,7 +901,7 @@ export function StoryCanvas({
                       <div
                         key={item.id}
                         data-item-id={item.id}
-                        className={`item-hit-target ${selectedItemId === item.id ? 'is-selected' : ''}`}
+                        className={`item-hit-target ${selectedIdSet.has(item.id) ? 'is-selected' : ''}`}
                         style={{
                           left: `${item.x}%`,
                           top: `${item.y}%`,
@@ -640,38 +921,225 @@ export function StoryCanvas({
                 )}
 
                 {/* Freehand Drawing Capture Overlay */}
-                {drawSettings.active && (
-                  <svg
-                    id="draw-capture-overlay"
-                    className="draw-capture-svg"
-                    viewBox="0 0 100 100"
-                    preserveAspectRatio="none"
-                    onPointerDown={handleDrawDown}
-                    onPointerMove={handleDrawMove}
-                    onPointerUp={handleDrawUp}
-                  >
-                    {livePathD && (
-                      <path
-                        d={livePathD}
-                        fill={
-                          drawSettings.fillColor === 'transparent'
-                            ? 'none'
-                            : drawSettings.fillColor
-                        }
-                        fillOpacity={0.65}
-                        stroke={drawSettings.strokeColor}
-                        strokeWidth={drawSettings.strokeWidth}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        vectorEffect="non-scaling-stroke"
-                      />
-                    )}
-                  </svg>
-                )}
+                {drawSettings.active && (() => {
+                  const hasFillPaint =
+                    drawSettings.fillColor !== 'transparent' &&
+                    drawSettings.fillPaint &&
+                    drawSettings.fillPaint.kind !== 'solid';
+                  const hasStrokePaint =
+                    drawSettings.strokePaint && drawSettings.strokePaint.kind !== 'solid';
+                  const fillDef = hasFillPaint
+                    ? buildSvgPaintDefMarkup('live-draw-fill', drawSettings.fillPaint!, 100)
+                    : '';
+                  const strokeDef = hasStrokePaint
+                    ? buildSvgPaintDefMarkup('live-draw-stroke', drawSettings.strokePaint!, 100)
+                    : '';
+                  const liveFill =
+                    drawSettings.fillColor === 'transparent'
+                      ? 'none'
+                      : hasFillPaint
+                        ? 'url(#live-draw-fill)'
+                        : drawSettings.fillColor;
+                  const liveStrokePaint = hasStrokePaint
+                    ? 'url(#live-draw-stroke)'
+                    : drawSettings.strokeColor;
+                  return (
+                    <svg
+                      id="draw-capture-overlay"
+                      className="draw-capture-svg"
+                      viewBox="0 0 100 100"
+                      preserveAspectRatio="none"
+                      onPointerDown={handleDrawDown}
+                      onPointerMove={handleDrawMove}
+                      onPointerUp={handleDrawUp}
+                    >
+                      {(fillDef || strokeDef) && (
+                        <defs dangerouslySetInnerHTML={{ __html: fillDef + strokeDef }} />
+                      )}
+                      {livePathD && (
+                        <path
+                          d={livePathD}
+                          fill={liveFill}
+                          fillOpacity={0.75}
+                          stroke={liveStrokePaint}
+                          strokeWidth={drawSettings.strokeWidth}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      )}
+                    </svg>
+                  );
+                })()}
               </div>
 
-              {/* Selected Item Transform Box — rendered OUTSIDE overflow:hidden so handles never clip */}
-              {selectedItem && !drawSettings.active && (
+              {/* Unified Group / Multi-Selection Transform Box */}
+              {isMultiOrGroupSelected && groupBounds && !drawSettings.active && (
+                <div className="selection-overlay">
+                  {selectedItems.map((m) => (
+                    <div
+                      key={m.id}
+                      className="group-member-outline"
+                      style={{
+                        left: `${m.x}%`,
+                        top: `${m.y}%`,
+                        width: `${m.width}%`,
+                        height: `${m.height}%`,
+                        transform: `translate(-50%, -50%) rotate(${m.rotation}deg)`,
+                      }}
+                    />
+                  ))}
+                  <div
+                    id="group-selection-box"
+                    className="selection-box is-group"
+                    style={{
+                      left: `${groupBounds.cx}%`,
+                      top: `${groupBounds.cy}%`,
+                      width: `${groupBounds.width}%`,
+                      height: `${groupBounds.height}%`,
+                      transform: 'translate(-50%, -50%)',
+                    }}
+                    onPointerDown={(e) => {
+                      if (e.button !== 0 && e.pointerType === 'mouse') return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      safeCapture(e.currentTarget as Element, e.pointerId);
+                      beginGroupMove(e, selectedItems);
+                    }}
+                  >
+                    {/* Group Rotate Handle */}
+                    <div className="rotate-stem" />
+                    <div
+                      className="rotate-handle"
+                      title="Drag to rotate group"
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        safeCapture(e.currentTarget as Element, e.pointerId);
+                        const rect = viewportRef.current?.getBoundingClientRect();
+                        if (!rect) return;
+                        const cx = rect.left + (groupBounds.cx / 100) * rect.width;
+                        const cy = rect.top + (groupBounds.cy / 100) * rect.height;
+                        const startAngle = Math.atan2(e.clientY - cy, e.clientX - cx);
+                        setDragState({
+                          mode: 'group-rotate',
+                          pointerId: e.pointerId,
+                          centerX: cx,
+                          centerY: cy,
+                          origBoxCx: groupBounds.cx,
+                          origBoxCy: groupBounds.cy,
+                          startAngle,
+                          snapshots: selectedItems.map((t) => ({
+                            id: t.id,
+                            x: t.x,
+                            y: t.y,
+                            width: t.width,
+                            height: t.height,
+                            rotation: t.rotation,
+                          })),
+                          rect,
+                        });
+                      }}
+                    >
+                      <RotateCw size={isTouch ? 12 : 9} />
+                    </div>
+
+                    {/* 4 Corner Group Resize Handles */}
+                    {(['nw', 'ne', 'sw', 'se'] as const).map((handle) => (
+                      <div
+                        key={handle}
+                        className={`resize-handle ${handle}`}
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          safeCapture(e.currentTarget as Element, e.pointerId);
+                          const rect = viewportRef.current?.getBoundingClientRect();
+                          if (!rect) return;
+                          setDragState({
+                            mode: 'group-resize',
+                            pointerId: e.pointerId,
+                            handle,
+                            startX: e.clientX,
+                            startY: e.clientY,
+                            origBoxCx: groupBounds.cx,
+                            origBoxCy: groupBounds.cy,
+                            origBoxW: groupBounds.width,
+                            origBoxH: groupBounds.height,
+                            snapshots: selectedItems.map((t) => ({
+                              id: t.id,
+                              x: t.x,
+                              y: t.y,
+                              width: t.width,
+                              height: t.height,
+                              rotation: t.rotation,
+                            })),
+                            rect,
+                          });
+                        }}
+                      />
+                    ))}
+
+                    {/* Group Quickbar */}
+                    <div
+                      className="selection-quickbar"
+                      style={{ transform: 'translateX(-50%)' }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                    >
+                      {sharedGroupId ? (
+                        <button
+                          type="button"
+                          id="quickbar-ungroup-btn"
+                          className="quickbar-btn"
+                          title="Ungroup"
+                          aria-label="Ungroup"
+                          onClick={() => onUngroupSelected?.(sharedGroupId)}
+                        >
+                          <Ungroup size={13} />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          id="quickbar-group-btn"
+                          className="quickbar-btn"
+                          title="Group selected items"
+                          aria-label="Group selected items"
+                          onClick={() => onGroupSelected?.()}
+                        >
+                          <Group size={13} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="quickbar-btn"
+                        title="Flip group horizontal"
+                        onClick={handleFlipGroupH}
+                      >
+                        <FlipHorizontal2 size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="quickbar-btn"
+                        title="Duplicate group"
+                        disabled={itemCount + selectedItems.length > MAX_ITEMS_PER_PAGE}
+                        onClick={() => onDuplicateSelected?.()}
+                      >
+                        <Copy size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="quickbar-btn danger"
+                        title="Delete selected items"
+                        onClick={() => onDeleteSelected?.()}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Selected Single Item Transform Box — rendered OUTSIDE overflow:hidden so handles never clip */}
+              {selectedItem && !isMultiOrGroupSelected && !drawSettings.active && (
                 <div className="selection-overlay">
                   <div
                     className="selection-box"
@@ -861,56 +1329,89 @@ export function StoryCanvas({
         </div>
 
         {/* Mobile Quick-Size & Action Strip right under the canvas */}
-        {isMobile && selectedItem && !drawSettings.active && (
+        {isMobile && (selectedItem || isMultiOrGroupSelected) && !drawSettings.active && (
           <div
             id="mobile-quick-size-bar"
             className="mobile-quick-size-bar"
             onPointerDown={(e) => e.stopPropagation()}
           >
             <div className="mobile-qs-top">
-              <span className="mobile-qs-name">{getItemDisplayName(selectedItem)}</span>
+              <span className="mobile-qs-name">
+                {isMultiOrGroupSelected
+                  ? sharedGroupId
+                    ? selectedItems[0]?.groupName || `Group (${selectedItems.length})`
+                    : `${selectedItems.length} selected`
+                  : getItemDisplayName(selectedItem!)}
+              </span>
               <div className="mobile-qs-actions">
-                {!(selectedItem.kind === 'sticker' && selectedItem.isCustomUpload) && (
-                  <button
-                    type="button"
-                    id="mobile-qs-randomize-btn"
-                    className="btn btn-sm btn-icon"
-                    style={{ width: 28, height: 28 }}
-                    title="Randomize colors!"
-                    aria-label="Randomize colors"
-                    onClick={() => {
-                      if (selectedItem.kind === 'sticker') {
-                        const colors = getStickerColors(selectedItem.src);
-                        if (colors.length > 0) {
+                {isMultiOrGroupSelected ? (
+                  sharedGroupId ? (
+                    <button
+                      type="button"
+                      id="mobile-qs-ungroup-btn"
+                      className="btn btn-sm"
+                      style={{ height: 28, padding: '0 8px', fontSize: 11.5 }}
+                      onClick={() => onUngroupSelected?.(sharedGroupId)}
+                    >
+                      <Ungroup size={12} />
+                      Ungroup
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      id="mobile-qs-group-btn"
+                      className="btn btn-sm btn-primary"
+                      style={{ height: 28, padding: '0 8px', fontSize: 11.5 }}
+                      onClick={() => onGroupSelected?.()}
+                    >
+                      <Group size={12} />
+                      Group
+                    </button>
+                  )
+                ) : (
+                  !(selectedItem!.kind === 'sticker' && selectedItem!.isCustomUpload) && (
+                    <button
+                      type="button"
+                      id="mobile-qs-randomize-btn"
+                      className="btn btn-sm btn-icon"
+                      style={{ width: 28, height: 28 }}
+                      title="Randomize colors!"
+                      aria-label="Randomize colors"
+                      onClick={() => {
+                        const item = selectedItem!;
+                        if (item.kind === 'sticker') {
+                          const colors = getStickerColors(item.src);
+                          if (colors.length > 0) {
+                            onUpdateItem(
+                              item.id,
+                              { colorOverrides: generateRandomColorOverrides(colors) },
+                              true,
+                            );
+                          }
+                        } else if (item.kind === 'dialogue') {
+                          onUpdateItem(item.id, pickRandomDialogueColors(), true);
+                        } else if (item.kind === 'wordart') {
+                          const pair = pickRandomColorPair([item.fillColor]);
                           onUpdateItem(
-                            selectedItem.id,
-                            { colorOverrides: generateRandomColorOverrides(colors) },
+                            item.id,
+                            { fillColor: pair.primary, strokeColor: pair.secondary },
+                            true,
+                          );
+                        } else if (item.kind === 'shape' || item.kind === 'drawing') {
+                          const pair = pickRandomColorPair([item.strokeColor]);
+                          onUpdateItem(
+                            item.id,
+                            item.fillColor === 'transparent'
+                              ? { strokeColor: pair.secondary }
+                              : { fillColor: pair.primary, strokeColor: pair.secondary },
                             true,
                           );
                         }
-                      } else if (selectedItem.kind === 'dialogue') {
-                        onUpdateItem(selectedItem.id, pickRandomDialogueColors(), true);
-                      } else if (selectedItem.kind === 'wordart') {
-                        const pair = pickRandomColorPair([selectedItem.fillColor]);
-                        onUpdateItem(
-                          selectedItem.id,
-                          { fillColor: pair.primary, strokeColor: pair.secondary },
-                          true,
-                        );
-                      } else if (selectedItem.kind === 'shape' || selectedItem.kind === 'drawing') {
-                        const pair = pickRandomColorPair([selectedItem.strokeColor]);
-                        onUpdateItem(
-                          selectedItem.id,
-                          selectedItem.fillColor === 'transparent'
-                            ? { strokeColor: pair.secondary }
-                            : { fillColor: pair.primary, strokeColor: pair.secondary },
-                          true,
-                        );
-                      }
-                    }}
-                  >
-                    <Dices size={13} />
-                  </button>
+                      }}
+                    >
+                      <Dices size={13} />
+                    </button>
+                  )
                 )}
                 {onOpenMobileInspector && (
                   <button
@@ -929,9 +1430,13 @@ export function StoryCanvas({
                   className="btn btn-sm btn-icon"
                   style={{ width: 28, height: 28 }}
                   aria-label="Flip horizontal"
-                  onClick={() =>
-                    onUpdateItem(selectedItem.id, { flipX: !selectedItem.flipX }, true)
-                  }
+                  onClick={() => {
+                    if (isMultiOrGroupSelected) {
+                      handleFlipGroupH();
+                    } else if (selectedItem) {
+                      onUpdateItem(selectedItem.id, { flipX: !selectedItem.flipX }, true);
+                    }
+                  }}
                 >
                   <FlipHorizontal2 size={13} />
                 </button>
@@ -940,7 +1445,13 @@ export function StoryCanvas({
                   className="btn btn-sm btn-icon btn-danger"
                   style={{ width: 28, height: 28 }}
                   aria-label="Delete item"
-                  onClick={() => onDeleteItem(selectedItem.id)}
+                  onClick={() => {
+                    if (isMultiOrGroupSelected) {
+                      onDeleteSelected?.();
+                    } else if (selectedItem) {
+                      onDeleteItem(selectedItem.id);
+                    }
+                  }}
                 >
                   <Trash2 size={13} />
                 </button>
@@ -961,11 +1472,15 @@ export function StoryCanvas({
                 type="range"
                 id="mobile-size-slider"
                 className="mobile-size-slider"
-                min={6}
-                max={95}
+                min={isMultiOrGroupSelected ? 10 : 6}
+                max={isMultiOrGroupSelected ? 98 : 95}
                 step={1}
-                value={Math.round(selectedItem.width)}
-                aria-label="Sticker size"
+                value={Math.round(
+                  isMultiOrGroupSelected && groupBounds
+                    ? groupBounds.width
+                    : selectedItem?.width ?? 20,
+                )}
+                aria-label={isMultiOrGroupSelected ? 'Group size' : 'Sticker size'}
                 onChange={(e) => setSelectedWidth(Number(e.target.value), false)}
                 onPointerUp={() => onCommitHistory()}
               />
@@ -978,13 +1493,19 @@ export function StoryCanvas({
               >
                 <Plus size={14} />
               </button>
-              <span className="mobile-qs-pct">{Math.round(selectedItem.width)}%</span>
+              <span className="mobile-qs-pct">
+                {Math.round(
+                  isMultiOrGroupSelected && groupBounds
+                    ? groupBounds.width
+                    : selectedItem?.width ?? 20,
+                )}%
+              </span>
             </div>
           </div>
         )}
 
         {/* Mobile Background Quick Bar when background is tapped */}
-        {isMobile && backgroundSelected && !selectedItem && !drawSettings.active && (
+        {isMobile && backgroundSelected && !selectedItem && !isMultiOrGroupSelected && !drawSettings.active && (
           <div
             id="mobile-bg-quick-bar"
             className="mobile-quick-size-bar mobile-bg-quick-bar"

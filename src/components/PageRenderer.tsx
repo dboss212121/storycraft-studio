@@ -15,6 +15,7 @@ import { FOREGROUND_OVERLAY_MAP } from '../data/foregroundsCatalog';
 import { BOOK_TYPES, getComicLayout } from '../data/bookTypes';
 import {
   applyColorOverridesToSvgMarkup,
+  buildSvgPaintDefMarkup,
   getSceneSvgMarkup,
   hasActiveColorOverrides,
 } from '../services/svgColorUtils';
@@ -112,7 +113,7 @@ function renderBackgroundNode(bg: PageBackground | undefined, uid: string) {
   if (hasActiveColorOverrides(bg.colorOverrides)) {
     const raw = getSceneSvgMarkup(sceneId, uid);
     if (raw) {
-      const recolored = applyColorOverridesToSvgMarkup(raw, bg.colorOverrides);
+      const recolored = applyColorOverridesToSvgMarkup(raw, bg.colorOverrides, `${uid}-ov`);
       return (
         <div
           className="scene-recolor-wrap"
@@ -136,7 +137,22 @@ export function renderShapeSvg(item: ShapeItem, uid: string) {
       : item.strokeStyle === 'dotted'
         ? `0.1 ${Math.max(4, item.strokeWidth * 2.1)}`
         : undefined;
-  const fill = item.fillColor === 'transparent' ? 'none' : item.fillColor;
+  const fillDefId = `${uid}-sfill`;
+  const hasFillPaint =
+    item.fillColor !== 'transparent' &&
+    item.fillPaint &&
+    item.fillPaint.kind !== 'solid';
+  const fillDefMarkup = hasFillPaint
+    ? buildSvgPaintDefMarkup(fillDefId, item.fillPaint!, 100)
+    : '';
+  const fill =
+    item.fillColor === 'transparent'
+      ? 'none'
+      : hasFillPaint
+        ? `url(#${fillDefId})`
+        : item.fillPaint?.kind === 'solid'
+          ? item.fillPaint.color
+          : item.fillColor;
   const stroke = item.strokeColor;
   const sw = item.strokeWidth;
   const linecap = item.strokeStyle === 'dotted' ? 'round' : 'round';
@@ -148,18 +164,11 @@ export function renderShapeSvg(item: ShapeItem, uid: string) {
       preserveAspectRatio="none"
       style={{ width: '100%', height: '100%', overflow: 'visible', display: 'block' }}
     >
-      <defs>
-        <marker
-          id={arrowId}
-          markerWidth="6"
-          markerHeight="6"
-          refX="5"
-          refY="3"
-          orient="auto-start-reverse"
-        >
-          <path d="M0,0 L6,3 L0,6 Z" fill={stroke} />
-        </marker>
-      </defs>
+      <defs
+        dangerouslySetInnerHTML={{
+          __html: `<marker id="${arrowId}" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto-start-reverse"><path d="M0,0 L6,3 L0,6 Z" fill="${stroke}" /></marker>${fillDefMarkup}`,
+        }}
+      />
       {item.shapeType === 'rect' && (
         <rect x="4" y="4" width="92" height="92" fill={fill} stroke={stroke} strokeWidth={sw} strokeDasharray={dash} vectorEffect="non-scaling-stroke" />
       )}
@@ -322,9 +331,32 @@ function buildSmoothSvgPath(points: Array<[number, number]>, closed: boolean): s
   return d;
 }
 
-function renderDrawingNode(item: DrawingItem) {
+function renderDrawingNode(item: DrawingItem, uid: string) {
   const path = buildSmoothSvgPath(item.points, item.closed);
-  const fill = item.fillColor === 'transparent' ? 'none' : item.fillColor;
+  const fillDefId = `${uid}-dfill`;
+  const strokeDefId = `${uid}-dstrk`;
+  const hasFillPaint =
+    item.fillColor !== 'transparent' &&
+    item.fillPaint &&
+    item.fillPaint.kind !== 'solid';
+  const hasStrokePaint = Boolean(item.strokePaint && item.strokePaint.kind !== 'solid');
+  const defsMarkup = [
+    hasFillPaint ? buildSvgPaintDefMarkup(fillDefId, item.fillPaint!, 100) : '',
+    hasStrokePaint ? buildSvgPaintDefMarkup(strokeDefId, item.strokePaint!, 100) : '',
+  ].join('');
+  const fill =
+    item.fillColor === 'transparent'
+      ? 'none'
+      : hasFillPaint
+        ? `url(#${fillDefId})`
+        : item.fillPaint?.kind === 'solid'
+          ? item.fillPaint.color
+          : item.fillColor;
+  const stroke = hasStrokePaint
+    ? `url(#${strokeDefId})`
+    : item.strokePaint?.kind === 'solid'
+      ? item.strokePaint.color
+      : item.strokeColor;
   const dash = item.brushStyle === 'crayon' ? '0.6 0.5' : undefined;
   const opacityMod = item.brushStyle === 'crayon' ? 0.85 : item.brushStyle === 'marker' ? 0.92 : 1;
 
@@ -334,10 +366,11 @@ function renderDrawingNode(item: DrawingItem) {
       preserveAspectRatio="none"
       style={{ width: '100%', height: '100%', overflow: 'visible', display: 'block', opacity: opacityMod }}
     >
+      {defsMarkup && <defs dangerouslySetInnerHTML={{ __html: defsMarkup }} />}
       <path
         d={path}
         fill={fill}
-        stroke={item.strokeColor}
+        stroke={stroke}
         strokeWidth={item.strokeWidth}
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -710,7 +743,7 @@ export function PageRenderer({
               )}
               {item.kind === 'dialogue' && renderDialogueNode(item)}
               {item.kind === 'wordart' && renderWordArtNode(item, `${uid}-${item.id}`)}
-              {item.kind === 'drawing' && renderDrawingNode(item)}
+              {item.kind === 'drawing' && renderDrawingNode(item, `${uid}-${item.id}`)}
             </div>
           );
         })}

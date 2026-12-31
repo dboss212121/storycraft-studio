@@ -423,6 +423,7 @@ function buildVocabIndex(): {
   const catWeight: Record<StickerCategory, number> = {
     animals: 9,
     characters: 9,
+    clothes: 7,
     vehicles: 8,
     buildings: 8,
     nature: 7,

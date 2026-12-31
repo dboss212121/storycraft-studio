@@ -25,10 +25,37 @@ export type StickerCategory =
   | 'animals'
   | 'nature'
   | 'characters'
+  | 'clothes'
   | 'vehicles'
   | 'buildings'
   | 'items'
   | 'arrows-shapes';
+
+export type PatternKind =
+  | 'polka-dots'
+  | 'checkerboard'
+  | 'stripes-v'
+  | 'stripes-h'
+  | 'stripes-diag'
+  | 'zigzag'
+  | 'stars'
+  | 'hearts'
+  | 'plaid'
+  | 'honeycomb';
+
+export type FillPaint =
+  | { kind: 'solid'; color: string }
+  | { kind: 'gradient'; from: string; to: string; angle: number }
+  | {
+      kind: 'pattern';
+      pattern: PatternKind;
+      baseColor: string;
+      patternColor: string;
+      /** Pattern size factor (1–5, default 2) */
+      scale: number;
+    };
+
+export type ColorOverrideValue = string | FillPaint;
 
 export interface StickerCatalogEntry {
   id: string;
@@ -60,6 +87,10 @@ export interface CanvasItemBase {
   kind: 'sticker' | 'shape' | 'dialogue' | 'wordart' | 'drawing';
   /** Optional user-assigned friendly name shown in the right Inspector list */
   customLabel?: string;
+  /** Optional group ID shared by objects grouped together */
+  groupId?: string;
+  /** Optional friendly name for the group */
+  groupName?: string;
   /** Center X position as 0–100% of canvas width */
   x: number;
   /** Center Y position as 0–100% of canvas height */
@@ -83,8 +114,8 @@ export interface StickerItem extends CanvasItemBase {
   name: string;
   assetId?: string;
   isCustomUpload?: boolean;
-  /** Map of original uppercase SVG hex color -> replacement hex color */
-  colorOverrides?: Record<string, string>;
+  /** Map of original uppercase SVG hex color -> replacement hex color or FillPaint (gradient/pattern) */
+  colorOverrides?: Record<string, ColorOverrideValue>;
 }
 
 export type ShapeType =
@@ -111,6 +142,7 @@ export interface ShapeItem extends CanvasItemBase {
   kind: 'shape';
   shapeType: ShapeType;
   fillColor: string;
+  fillPaint?: FillPaint;
   strokeColor: string;
   strokeWidth: number;
   strokeStyle: StrokeStyle;
@@ -175,8 +207,10 @@ export interface DrawingItem extends CanvasItemBase {
   points: Array<[number, number]>;
   closed: boolean;
   strokeColor: string;
+  strokePaint?: FillPaint;
   strokeWidth: number;
   fillColor: string;
+  fillPaint?: FillPaint;
   brushStyle: BrushStyle;
 }
 
@@ -195,8 +229,8 @@ export interface PageBackground {
   gradientTo?: string;
   gradientAngle?: number;
   imageDataUrl?: string;
-  /** Map of original uppercase SVG hex color -> replacement hex color for scene backgrounds */
-  colorOverrides?: Record<string, string>;
+  /** Map of original uppercase SVG hex color -> replacement hex color or FillPaint for scene backgrounds */
+  colorOverrides?: Record<string, ColorOverrideValue>;
 }
 
 export interface CoverMeta {
@@ -291,8 +325,10 @@ export interface DrawSettings {
   active: boolean;
   brushStyle: BrushStyle;
   strokeColor: string;
+  strokePaint?: FillPaint;
   strokeWidth: number;
   fillColor: string;
+  fillPaint?: FillPaint;
   autoClose: boolean;
 }
 
@@ -301,4 +337,4 @@ export const MAX_INTERIOR_PAGES = 18;
 export const MAX_CYOA_PAGES = 100;
 export const MAX_CYOA_INTERIOR_PAGES = 98;
 export const MAX_CHOICES_PER_PAGE = 4;
-export const MAX_ITEMS_PER_PAGE = 20;
+export const MAX_ITEMS_PER_PAGE = 35;

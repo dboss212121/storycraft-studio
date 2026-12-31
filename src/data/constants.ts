@@ -1,5 +1,6 @@
 import type {
   BubbleStyle,
+  PatternKind,
   ShapeType,
   StickerCategory,
   TailDirection,
@@ -11,6 +12,7 @@ export const STICKER_CATEGORIES: Array<{ id: StickerCategory | 'all'; label: str
   { id: 'animals', label: 'Animals' },
   { id: 'nature', label: 'Nature' },
   { id: 'characters', label: 'Characters' },
+  { id: 'clothes', label: 'Clothes' },
   { id: 'vehicles', label: 'Vehicles' },
   { id: 'buildings', label: 'Buildings' },
   { id: 'items', label: 'Items' },
@@ -18,15 +20,29 @@ export const STICKER_CATEGORIES: Array<{ id: StickerCategory | 'all'; label: str
 ];
 
 export const QUICK_TAGS_BY_CATEGORY: Record<StickerCategory | 'all', string[]> = {
-  all: ['dog', 'cat', 'bear', 'dino', 'forest', 'rocket', 'car', 'castle', 'food', 'magic', 'star', 'music'],
+  all: ['dog', 'cat', 'bear', 'dino', 'forest', 'rocket', 'hat', 'firefighter', 'pirate', 'castle', 'food', 'star'],
   animals: ['dog', 'cat', 'bear', 'fox', 'dino', 'bird', 'ocean', 'farm', 'bug', 'dragon'],
   nature: ['tree', 'flower', 'sun', 'moon', 'rain', 'snow', 'rainbow', 'mountain', 'cloud', 'garden'],
   characters: ['wizard', 'fairy', 'robot', 'astronaut', 'superhero', 'ghost', 'pirate', 'royal', 'smile', 'family'],
+  clothes: ['hat', 'firefighter', 'police', 'pirate', 'labcoat', 'cape', 'crown', 'glasses', 'boots', 'outfit'],
   vehicles: ['car', 'truck', 'train', 'airplane', 'rocket', 'boat', 'bicycle', 'emergency', 'bus', 'tractor'],
   buildings: ['house', 'castle', 'school', 'city', 'tent', 'lighthouse', 'bridge', 'camping', 'night', 'park'],
   items: ['food', 'fruit', 'cake', 'book', 'music', 'tool', 'party', 'sports', 'crown', 'treasure'],
   'arrows-shapes': ['arrow', 'heart', 'star', 'circle', 'square', 'sparkle', 'warning', 'sign', 'love', 'fire'],
 };
+
+export const PATTERN_DEFINITIONS: Array<{ id: PatternKind; label: string }> = [
+  { id: 'polka-dots', label: 'Polka Dots' },
+  { id: 'checkerboard', label: 'Checker' },
+  { id: 'stripes-v', label: 'V-Stripes' },
+  { id: 'stripes-h', label: 'H-Stripes' },
+  { id: 'stripes-diag', label: 'Diagonal' },
+  { id: 'zigzag', label: 'Zigzag' },
+  { id: 'stars', label: 'Stars' },
+  { id: 'hearts', label: 'Hearts' },
+  { id: 'plaid', label: 'Plaid' },
+  { id: 'honeycomb', label: 'Honeycomb' },
+];
 
 export const COLOR_SWATCHES = [
   '#231F20',
