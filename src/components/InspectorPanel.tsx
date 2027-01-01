@@ -101,7 +101,7 @@ interface InspectorPanelProps {
   onDuplicateItem: (id: string) => void;
   onDeleteItem: (id: string) => void;
   onSetComicLayout: (layout: ComicPanelLayout) => void;
-  onUpdateBackground: (bg: PageBackground, panelIndex?: number) => void;
+  onUpdateBackground: (bg: PageBackground, panelIndex?: number, commitHistory?: boolean) => void;
   onClearForeground: () => void;
   // CYOA props (only used when book.isCyoa is true)
   onUpdatePage?: (pageId: string, patch: Partial<StoryPage>, commitHistory?: boolean) => void;
@@ -606,7 +606,11 @@ export function InspectorPanel({
     onUpdateItem(selectedItem.id, { colorOverrides: next }, true);
   };
 
-  const updateSceneColor = (origHex: string, nextValue: ColorOverrideValue) => {
+  const updateSceneColor = (
+    origHex: string,
+    nextValue: ColorOverrideValue,
+    commitHistory = false,
+  ) => {
     const prev = activeBg.colorOverrides ?? {};
     const next = { ...prev };
     const isUnchangedSolid =
@@ -627,6 +631,7 @@ export function InspectorPanel({
     onUpdateBackground(
       { ...activeBg, colorOverrides: next },
       comicLayout ? effectivePanelIdx : undefined,
+      commitHistory,
     );
   };
 
@@ -636,6 +641,7 @@ export function InspectorPanel({
     onUpdateBackground(
       { ...activeBg, colorOverrides: next },
       comicLayout ? effectivePanelIdx : undefined,
+      true,
     );
   };
 
@@ -1908,15 +1914,16 @@ export function InspectorPanel({
                         onUpdateBackground(
                           { ...activeBg, colorOverrides: {} },
                           comicLayout ? effectivePanelIdx : undefined,
+                          true,
                         )
                       }
-                      onRandomize={() => {
+                      onRandomize={() =>
                         onUpdateBackground(
                           { ...activeBg, colorOverrides: generateRandomColorOverrides(sceneColors) },
                           comicLayout ? effectivePanelIdx : undefined,
-                        );
-                        onCommitHistory?.();
-                      }}
+                          true,
+                        )
+                      }
                       randomizeBtnId="btn-randomize-bg-colors"
                       onCommitHistory={onCommitHistory}
                       idPrefix="bg-clr"
@@ -1949,13 +1956,13 @@ export function InspectorPanel({
                         id="btn-randomize-solid-bg"
                         className="btn btn-sm btn-secondary"
                         style={{ marginLeft: 'auto' }}
-                        onClick={() => {
+                        onClick={() =>
                           onUpdateBackground(
                             { ...activeBg, color: pickRandomHex([activeBg.color ?? '']) },
                             comicLayout ? effectivePanelIdx : undefined,
-                          );
-                          onCommitHistory?.();
-                        }}
+                            true,
+                          )
+                        }
                       >
                         <Dices size={13} />
                         Randomize
@@ -1972,6 +1979,7 @@ export function InspectorPanel({
                             onUpdateBackground(
                               { ...activeBg, color: hex },
                               comicLayout ? effectivePanelIdx : undefined,
+                              true,
                             )
                           }
                         />
@@ -2050,8 +2058,8 @@ export function InspectorPanel({
                             gradientAngle: nextAngle,
                           },
                           comicLayout ? effectivePanelIdx : undefined,
+                          true,
                         );
-                        onCommitHistory?.();
                       }}
                     >
                       <Dices size={13} />

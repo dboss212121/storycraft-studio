@@ -74,8 +74,20 @@ import { useDeviceLayout } from './hooks/useDeviceLayout';
 type AppMode = 'bookshelf' | 'editor' | 'map' | 'reader';
 type MobileTab = DockTab | 'words' | 'edit' | 'logic' | 'pages';
 
-function cloneBook(book: StoryBook): StoryBook {
-  return JSON.parse(JSON.stringify(book)) as StoryBook;
+const MAX_HISTORY_STEPS = 50;
+
+/**
+ * Shallow-safe deep clone that copies plain objects/arrays while returning
+ * immutable primitives (including large base64 image strings) by reference.
+ */
+function cloneBook<T>(val: T): T {
+  if (val === null || typeof val !== 'object') return val;
+  if (Array.isArray(val)) return val.map((item) => cloneBook(item)) as unknown as T;
+  const copy: Record<string, unknown> = {};
+  for (const key of Object.keys(val as Record<string, unknown>)) {
+    copy[key] = cloneBook((val as Record<string, unknown>)[key]);
+  }
+  return copy as T;
 }
 
 function createBlankBook(opts: {
@@ -224,12 +236,19 @@ export default function App() {
     autoClose: false,
   });
 
-  // Undo/Redo stacks for the active book
+  // Undo/Redo stacks for the active book (session-only, up to MAX_HISTORY_STEPS)
   const [historyPast, setHistoryPast] = useState<StoryBook[]>([]);
   const [historyFuture, setHistoryFuture] = useState<StoryBook[]>([]);
+  const [hasPendingEdit, setHasPendingEdit] = useState(false);
   const pendingSnapshotRef = useRef<StoryBook | null>(null);
+  const booksRef = useRef<StoryBook[]>([]);
+  const handleUndoRef = useRef<() => void>(() => {});
   const importInputRef = useRef<HTMLInputElement>(null);
   const saveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    booksRef.current = books;
+  }, [books]);
 
   const setSelectedItemId = useCallback((id: string | null) => {
     setSelectedItemIds(id ? [id] : []);
@@ -296,25 +315,40 @@ export default function App() {
 
   const mutateActiveBook = useCallback(
     (updater: (book: StoryBook) => StoryBook, pushHistory = true) => {
-      setBooks((prev) => {
-        const idx = prev.findIndex((b) => b.id === activeBookId);
-        if (idx === -1) return prev;
-        const current = prev[idx];
-        if (pushHistory) {
-          setHistoryPast((past) => [...past.slice(-29), cloneBook(current)]);
-          setHistoryFuture([]);
-        } else if (!pendingSnapshotRef.current) {
-          pendingSnapshotRef.current = cloneBook(current);
+      const prev = booksRef.current;
+      const idx = prev.findIndex((b) => b.id === activeBookId);
+      if (idx === -1) return;
+      const current = prev[idx];
+
+      if (pushHistory) {
+        const pending = pendingSnapshotRef.current;
+        const toPush: StoryBook[] = [];
+        if (pending) {
+          pendingSnapshotRef.current = null;
+          setHasPendingEdit(false);
+          toPush.push(pending);
         }
-        const updated = {
-          ...updater(current),
-          updatedAt: new Date().toISOString(),
-        };
-        scheduleSave(updated);
-        const next = [...prev];
-        next[idx] = updated;
-        return next;
-      });
+        const currentClone = cloneBook(current);
+        if (!pending || pending.updatedAt !== currentClone.updatedAt) {
+          toPush.push(currentClone);
+        }
+        setHistoryPast((past) => [...past, ...toPush].slice(-MAX_HISTORY_STEPS));
+        setHistoryFuture([]);
+      } else if (!pendingSnapshotRef.current) {
+        pendingSnapshotRef.current = cloneBook(current);
+        setHasPendingEdit(true);
+        setHistoryFuture([]);
+      }
+
+      const updated = {
+        ...updater(current),
+        updatedAt: new Date().toISOString(),
+      };
+      const next = [...prev];
+      next[idx] = updated;
+      booksRef.current = next;
+      setBooks(next);
+      scheduleSave(updated);
     },
     [activeBookId, scheduleSave],
   );
@@ -323,7 +357,8 @@ export default function App() {
     if (pendingSnapshotRef.current) {
       const snap = pendingSnapshotRef.current;
       pendingSnapshotRef.current = null;
-      setHistoryPast((past) => [...past.slice(-29), snap]);
+      setHasPendingEdit(false);
+      setHistoryPast((past) => [...past, snap].slice(-MAX_HISTORY_STEPS));
       setHistoryFuture([]);
     }
   }, []);
@@ -442,48 +477,86 @@ export default function App() {
   );
 
   const handleUndo = useCallback(() => {
-    if (!activeBook || historyPast.length === 0) return;
-    const prevBook = historyPast[historyPast.length - 1];
-    setHistoryPast((past) => past.slice(0, -1));
-    setHistoryFuture((fut) => [cloneBook(activeBook), ...fut.slice(0, 29)]);
-    setBooks((all) => all.map((b) => (b.id === activeBook.id ? prevBook : b)));
+    const current = booksRef.current.find((b) => b.id === activeBookId);
+    if (!current) return;
+    const pending = pendingSnapshotRef.current;
+    if (!pending && historyPast.length === 0) return;
+
+    let prevBook: StoryBook;
+    let remaining: number;
+    if (pending) {
+      prevBook = pending;
+      pendingSnapshotRef.current = null;
+      setHasPendingEdit(false);
+      remaining = historyPast.length;
+    } else {
+      prevBook = historyPast[historyPast.length - 1];
+      setHistoryPast((past) => past.slice(0, -1));
+      remaining = historyPast.length - 1;
+    }
+
+    setHistoryFuture((fut) => [cloneBook(current), ...fut].slice(0, MAX_HISTORY_STEPS));
+    const nextBooks = booksRef.current.map((b) => (b.id === current.id ? prevBook : b));
+    booksRef.current = nextBooks;
+    setBooks(nextBooks);
     scheduleSave(prevBook);
-    setSelectedItemId(null);
+    setSelectedItemIds([]);
+    setMultiSelectMode(false);
     setBackgroundSelected(false);
     if (!prevBook.pages.some((p) => p.id === activePageId)) {
       setActivePageId(prevBook.pages[0]?.id ?? null);
     }
-  }, [activeBook, activePageId, historyPast, scheduleSave]);
+    showToast(remaining > 0 ? `Undid change (${remaining} more available)` : 'Undid change');
+  }, [activeBookId, activePageId, historyPast, scheduleSave, showToast]);
+
+  useEffect(() => {
+    handleUndoRef.current = handleUndo;
+  }, [handleUndo]);
 
   const handleRedo = useCallback(() => {
-    if (!activeBook || historyFuture.length === 0) return;
+    const current = booksRef.current.find((b) => b.id === activeBookId);
+    if (!current || historyFuture.length === 0) return;
     const nextBook = historyFuture[0];
+    const remaining = historyFuture.length - 1;
+    pendingSnapshotRef.current = null;
+    setHasPendingEdit(false);
     setHistoryFuture((fut) => fut.slice(1));
-    setHistoryPast((past) => [...past.slice(-29), cloneBook(activeBook)]);
-    setBooks((all) => all.map((b) => (b.id === activeBook.id ? nextBook : b)));
+    setHistoryPast((past) => [...past, cloneBook(current)].slice(-MAX_HISTORY_STEPS));
+    const nextBooks = booksRef.current.map((b) => (b.id === current.id ? nextBook : b));
+    booksRef.current = nextBooks;
+    setBooks(nextBooks);
     scheduleSave(nextBook);
-    setSelectedItemId(null);
+    setSelectedItemIds([]);
+    setMultiSelectMode(false);
     setBackgroundSelected(false);
     if (!nextBook.pages.some((p) => p.id === activePageId)) {
       setActivePageId(nextBook.pages[0]?.id ?? null);
     }
-  }, [activeBook, activePageId, historyFuture, scheduleSave]);
+    showToast(remaining > 0 ? `Redid change (${remaining} more available)` : 'Redid change');
+  }, [activeBookId, activePageId, historyFuture, scheduleSave, showToast]);
 
   const handleThemeChange = (next: StudioTheme) => {
     setTheme(next);
     setStudioTheme(next);
   };
 
+  const resetHistory = () => {
+    pendingSnapshotRef.current = null;
+    setHasPendingEdit(false);
+    setHistoryPast([]);
+    setHistoryFuture([]);
+  };
+
   const openBook = (bookId: string, targetMode: 'editor' | 'reader') => {
-    const found = books.find((b) => b.id === bookId);
+    const found = booksRef.current.find((b) => b.id === bookId) ?? books.find((b) => b.id === bookId);
     if (!found) return;
     setActiveBookId(bookId);
     setActivePageId(found.pages[0]?.id ?? null);
-    setSelectedItemId(null);
+    setSelectedItemIds([]);
+    setMultiSelectMode(false);
     setBackgroundSelected(false);
     setActiveComicPanel(0);
-    setHistoryPast([]);
-    setHistoryFuture([]);
+    resetHistory();
     setDrawSettings((d) => ({ ...d, active: false }));
     if (!found.isCyoa) {
       setMobileTab((t) => (t === 'logic' ? 'stickers' : t));
@@ -501,13 +574,15 @@ export default function App() {
   }) => {
     const newBook = createBlankBook(opts);
     await saveBook(newBook);
-    setBooks((prev) => [newBook, ...prev]);
+    const nextBooks = [newBook, ...booksRef.current];
+    booksRef.current = nextBooks;
+    setBooks(nextBooks);
     setNewModalMode(null);
     setActiveBookId(newBook.id);
     setActivePageId(newBook.pages[1]?.id ?? newBook.pages[0].id);
-    setSelectedItemId(null);
-    setHistoryPast([]);
-    setHistoryFuture([]);
+    setSelectedItemIds([]);
+    setMultiSelectMode(false);
+    resetHistory();
     setMode('editor');
     showToast(
       newBook.isCyoa
@@ -518,13 +593,15 @@ export default function App() {
 
   const handleCreatePrebuiltBook = async (newBook: StoryBook) => {
     await saveBook(newBook);
-    setBooks((prev) => [newBook, ...prev]);
+    const nextBooks = [newBook, ...booksRef.current];
+    booksRef.current = nextBooks;
+    setBooks(nextBooks);
     setNewModalMode(null);
     setActiveBookId(newBook.id);
     setActivePageId(newBook.pages[1]?.id ?? newBook.pages[0].id);
-    setSelectedItemId(null);
-    setHistoryPast([]);
-    setHistoryFuture([]);
+    setSelectedItemIds([]);
+    setMultiSelectMode(false);
+    resetHistory();
     setMode('editor');
     showToast(`Built "${newBook.title}" — ready to customize!`);
   };
@@ -836,8 +913,12 @@ export default function App() {
         ),
       }));
       setSelectedItemIds((prev) => prev.filter((x) => x !== id));
+      showToast('Deleted item', {
+        label: 'Undo',
+        onAction: () => handleUndoRef.current(),
+      });
     },
-    [activePage, mutateActiveBook],
+    [activePage, mutateActiveBook, showToast],
   );
 
   const handleDeleteSelected = useCallback(
@@ -856,8 +937,15 @@ export default function App() {
       }));
       setSelectedItemIds([]);
       setMultiSelectMode(false);
+      showToast(
+        ids.length === 1 ? 'Deleted item' : `Deleted ${ids.length} items`,
+        {
+          label: 'Undo',
+          onAction: () => handleUndoRef.current(),
+        },
+      );
     },
-    [activePage, selectedItemIds, mutateActiveBook],
+    [activePage, selectedItemIds, mutateActiveBook, showToast],
   );
 
   const handleDuplicateItem = (id: string) => {
@@ -1442,7 +1530,10 @@ export default function App() {
     setSelectedItemId(null);
     setBackgroundSelected(false);
     setActiveComicPanel(0);
-    showToast(`Deleted "${deletedLabel}" (Undo anytime)`);
+    showToast(`Deleted "${deletedLabel}"`, {
+      label: 'Undo',
+      onAction: () => handleUndoRef.current(),
+    });
   };
 
   const handleMovePage = (dir: -1 | 1) => {
@@ -1702,10 +1793,13 @@ export default function App() {
               onTitleChange={(title) =>
                 mutateActiveBook((b) => ({ ...b, title }), false)
               }
+              onTitleBlur={commitPendingHistory}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              canUndo={historyPast.length > 0}
+              canUndo={historyPast.length > 0 || hasPendingEdit}
               canRedo={historyFuture.length > 0}
+              undoCount={historyPast.length + (hasPendingEdit ? 1 : 0)}
+              redoCount={historyFuture.length}
               onExportJson={() => exportBookToJson(activeBook)}
               onPrint={() => window.print()}
             />
@@ -1814,6 +1908,7 @@ export default function App() {
                           false,
                         )
                       }
+                      onCommitHistory={commitPendingHistory}
                       onUploadAsset={(f, k) => void handleUploadAsset(f, k)}
                       onDeleteCustomAsset={(id) => void handleDeleteCustomAsset(id)}
                     />
@@ -1878,7 +1973,7 @@ export default function App() {
                             ),
                           }))
                         }
-                        onUpdateBackground={(bg, panelIndex) => {
+                        onUpdateBackground={(bg, panelIndex, commitHistory = false) => {
                           mutateActiveBook(
                             (b) => ({
                               ...b,
@@ -1896,7 +1991,7 @@ export default function App() {
                                 return { ...p, background: bg };
                               }),
                             }),
-                            false,
+                            commitHistory,
                           );
                         }}
                         onClearForeground={() =>
@@ -2085,6 +2180,7 @@ export default function App() {
                         false,
                       )
                     }
+                    onCommitHistory={commitPendingHistory}
                     onUploadAsset={(f, k) => void handleUploadAsset(f, k)}
                     onDeleteCustomAsset={(id) => void handleDeleteCustomAsset(id)}
                   />
@@ -2168,7 +2264,7 @@ export default function App() {
                         ),
                       }))
                     }
-                    onUpdateBackground={(bg, panelIndex) => {
+                    onUpdateBackground={(bg, panelIndex, commitHistory = false) => {
                       mutateActiveBook(
                         (b) => ({
                           ...b,
@@ -2186,7 +2282,7 @@ export default function App() {
                             return { ...p, background: bg };
                           }),
                         }),
-                        false,
+                        commitHistory,
                       );
                     }}
                     onClearForeground={() =>
@@ -2251,8 +2347,10 @@ export default function App() {
               onGoReader={() => setMode('reader')}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              canUndo={historyPast.length > 0}
+              canUndo={historyPast.length > 0 || hasPendingEdit}
               canRedo={historyFuture.length > 0}
+              undoCount={historyPast.length + (hasPendingEdit ? 1 : 0)}
+              redoCount={historyFuture.length}
             />
             <StoryMapView
               book={activeBook}

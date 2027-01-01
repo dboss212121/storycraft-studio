@@ -87,6 +87,7 @@ interface AssetDockProps {
   onSetBackground: (bg: PageBackground, panelIndex?: number) => void;
   onSetForeground: (fgId: string | null) => void;
   onSetForegroundOpacity: (opacity: number) => void;
+  onCommitHistory?: () => void;
   onUploadAsset: (file: File, kind: 'sticker' | 'background') => void;
   onDeleteCustomAsset: (assetId: string) => void;
 }
@@ -113,6 +114,7 @@ export function AssetDock({
   onSetBackground,
   onSetForeground,
   onSetForegroundOpacity,
+  onCommitHistory,
   onUploadAsset,
   onDeleteCustomAsset,
 }: AssetDockProps) {
@@ -834,6 +836,7 @@ export function AssetDock({
                       step={0.05}
                       value={page.foregroundOpacity ?? 1}
                       onChange={(e) => onSetForegroundOpacity(Number(e.target.value))}
+                      onPointerUp={() => onCommitHistory?.()}
                     />
                     <span className="slider-val">
                       {Math.round((page.foregroundOpacity ?? 1) * 100)}%

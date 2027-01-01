@@ -29,10 +29,13 @@ interface TopBarProps {
   onGoMap?: () => void;
   onGoReader?: () => void;
   onTitleChange?: (title: string) => void;
+  onTitleBlur?: () => void;
   onUndo?: () => void;
   onRedo?: () => void;
   canUndo?: boolean;
   canRedo?: boolean;
+  undoCount?: number;
+  redoCount?: number;
   onExportJson?: () => void;
   onImportJson?: () => void;
   onPrint?: () => void;
@@ -62,10 +65,13 @@ export function TopBar({
   onGoMap,
   onGoReader,
   onTitleChange,
+  onTitleBlur,
   onUndo,
   onRedo,
   canUndo,
   canRedo,
+  undoCount = 0,
+  redoCount = 0,
   onExportJson,
   onImportJson,
   onPrint,
@@ -106,6 +112,7 @@ export function TopBar({
                 className="title-input-inline"
                 value={book.title}
                 onChange={(e) => onTitleChange(e.target.value)}
+                onBlur={onTitleBlur}
                 aria-label="Book title"
                 placeholder="Untitled Storybook"
               />
@@ -140,28 +147,50 @@ export function TopBar({
       <div className="topbar-group" style={{ flexShrink: 0 }}>
         {(mode === 'editor' || mode === 'map') && (
           <>
-            <button
-              type="button"
-              id="btn-undo"
-              className="btn btn-icon btn-sm"
-              onClick={onUndo}
-              disabled={!canUndo}
-              title="Undo (Ctrl+Z)"
-              aria-label="Undo"
-            >
-              <Undo2 size={15} />
-            </button>
-            <button
-              type="button"
-              id="btn-redo"
-              className="btn btn-icon btn-sm"
-              onClick={onRedo}
-              disabled={!canRedo}
-              title="Redo (Ctrl+Y)"
-              aria-label="Redo"
-            >
-              <Redo2 size={15} />
-            </button>
+            <div className="undo-redo-group" role="group" aria-label="Undo and Redo">
+              <button
+                type="button"
+                id="btn-undo"
+                className={`btn btn-sm btn-history ${isMobile ? 'btn-icon' : ''} ${canUndo ? 'is-available' : ''}`}
+                onClick={onUndo}
+                disabled={!canUndo}
+                title={
+                  undoCount > 0
+                    ? `Undo (Ctrl+Z) — ${undoCount} step${undoCount === 1 ? '' : 's'} available`
+                    : 'Undo (Ctrl+Z)'
+                }
+                aria-label={undoCount > 0 ? `Undo (${undoCount} available)` : 'Undo'}
+              >
+                <Undo2 size={15} />
+                {!isMobile && <span>Undo</span>}
+                {undoCount > 0 && (
+                  <span className={isMobile ? 'history-count-dot' : 'history-count-badge'}>
+                    {undoCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                id="btn-redo"
+                className={`btn btn-sm btn-history ${isMobile ? 'btn-icon' : ''} ${canRedo ? 'is-available' : ''}`}
+                onClick={onRedo}
+                disabled={!canRedo}
+                title={
+                  redoCount > 0
+                    ? `Redo (Ctrl+Y) — ${redoCount} step${redoCount === 1 ? '' : 's'} available`
+                    : 'Redo (Ctrl+Y)'
+                }
+                aria-label={redoCount > 0 ? `Redo (${redoCount} available)` : 'Redo'}
+              >
+                <Redo2 size={15} />
+                {!isMobile && <span>Redo</span>}
+                {redoCount > 0 && (
+                  <span className={isMobile ? 'history-count-dot' : 'history-count-badge'}>
+                    {redoCount}
+                  </span>
+                )}
+              </button>
+            </div>
             {!isMobile && <div className="divider-v" />}
           </>
         )}
